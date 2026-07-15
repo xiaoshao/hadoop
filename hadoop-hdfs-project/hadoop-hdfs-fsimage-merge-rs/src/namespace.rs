@@ -1,0 +1,363 @@
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+/// HDFS root inode id (NameNode convention).
+pub const ROOT_INODE_ID: u64 = 16385;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct INodeId(pub u64);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum NodeKind {
+    Directory,
+    File,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Block {
+    pub id: u64,
+    pub genstamp: u64,
+    pub num_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum INode {
+    Directory {
+        name: String,
+        children: BTreeMap<String, INodeId>,
+        mtime: u64,
+        permission: u16,
+    },
+    File {
+        name: String,
+        blocks: Vec<Block>,
+        mtime: u64,
+        atime: u64,
+        permission: u16,
+        replication: u16,
+        under_construction: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum NamespaceError {
+    #[error("path not found: {0}")]
+    NotFound(String),
+    #[error("path already exists: {0}")]
+    AlreadyExists(String),
+    #[error("not a directory: {0}")]
+    NotDirectory(String),
+    #[error("not a file: {0}")]
+    NotFile(String),
+    #[error("parent not found: {0}")]
+    ParentNotFound(String),
+}
+
+pub type Result<T> = std::result::Result<T, NamespaceError>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Namespace {
+    pub root: INodeId,
+    pub inodes: HashMap<INodeId, INode>,
+    next_id: u64,
+    pub genstamp_v2: u64,
+    pub last_block_id: u64,
+    pub txid: u64,
+}
+
+impl Namespace {
+    pub fn empty() -> Self {
+        let root = INodeId(ROOT_INODE_ID);
+        let mut inodes = HashMap::new();
+        inodes.insert(
+            root,
+            INode::Directory {
+                name: String::new(),
+                children: BTreeMap::new(),
+                mtime: 0,
+                permission: 0o755,
+            },
+        );
+        Self {
+            root,
+            inodes,
+            next_id: ROOT_INODE_ID + 1,
+            genstamp_v2: 0,
+            last_block_id: 0,
+            txid: 0,
+        }
+    }
+
+    pub fn mkdir(&mut self, path: &str, permission: u16, mtime: u64) -> Result<()> {
+        let (parent_path, name) = split_parent_name(path)?;
+        let parent_id = self.resolve_dir(&parent_path)?;
+        if self.lookup_child(parent_id, &name)?.is_some() {
+            return Err(NamespaceError::AlreadyExists(path.to_string()));
+        }
+        let id = self.alloc_id();
+        self.inodes.insert(
+            id,
+            INode::Directory {
+                name: name.clone(),
+                children: BTreeMap::new(),
+                mtime,
+                permission,
+            },
+        );
+        self.link_child(parent_id, name, id)?;
+        Ok(())
+    }
+
+    /// Create an under-construction file at `path`.
+    pub fn add_file(
+        &mut self,
+        path: &str,
+        replication: u16,
+        permission: u16,
+        mtime: u64,
+    ) -> Result<()> {
+        let (parent_path, name) = split_parent_name(path)?;
+        let parent_id = self.resolve_dir(&parent_path)?;
+        if self.lookup_child(parent_id, &name)?.is_some() {
+            return Err(NamespaceError::AlreadyExists(path.to_string()));
+        }
+        let id = self.alloc_id();
+        self.inodes.insert(
+            id,
+            INode::File {
+                name: name.clone(),
+                blocks: Vec::new(),
+                mtime,
+                atime: mtime,
+                permission,
+                replication,
+                under_construction: true,
+            },
+        );
+        self.link_child(parent_id, name, id)?;
+        Ok(())
+    }
+
+    pub fn add_block(&mut self, path: &str, block: Block) -> Result<()> {
+        let id = self.resolve(path)?;
+        let inode = self
+            .inodes
+            .get_mut(&id)
+            .ok_or_else(|| NamespaceError::NotFound(path.to_string()))?;
+        match inode {
+            INode::File { blocks, .. } => {
+                blocks.push(block.clone());
+                if block.id > self.last_block_id {
+                    self.last_block_id = block.id;
+                }
+                if block.genstamp > self.genstamp_v2 {
+                    self.genstamp_v2 = block.genstamp;
+                }
+                Ok(())
+            }
+            INode::Directory { .. } => Err(NamespaceError::NotFile(path.to_string())),
+        }
+    }
+
+    pub fn close_file(&mut self, path: &str) -> Result<()> {
+        let id = self.resolve(path)?;
+        let inode = self
+            .inodes
+            .get_mut(&id)
+            .ok_or_else(|| NamespaceError::NotFound(path.to_string()))?;
+        match inode {
+            INode::File {
+                under_construction, ..
+            } => {
+                *under_construction = false;
+                Ok(())
+            }
+            INode::Directory { .. } => Err(NamespaceError::NotFile(path.to_string())),
+        }
+    }
+
+    pub fn rename_old(&mut self, src: &str, dst: &str, mtime: u64) -> Result<()> {
+        let (src_parent_path, src_name) = split_parent_name(src)?;
+        let (dst_parent_path, dst_name) = split_parent_name(dst)?;
+
+        let src_parent_id = self.resolve_dir(&src_parent_path)?;
+        let src_id = self
+            .lookup_child(src_parent_id, &src_name)?
+            .ok_or_else(|| NamespaceError::NotFound(src.to_string()))?;
+
+        let dst_parent_id = self.resolve_dir(&dst_parent_path)?;
+        if self.lookup_child(dst_parent_id, &dst_name)?.is_some() {
+            return Err(NamespaceError::AlreadyExists(dst.to_string()));
+        }
+
+        self.unlink_child(src_parent_id, &src_name)?;
+
+        let inode = self
+            .inodes
+            .get_mut(&src_id)
+            .ok_or_else(|| NamespaceError::NotFound(src.to_string()))?;
+        match inode {
+            INode::Directory { name, mtime: mt, .. } => {
+                *name = dst_name.clone();
+                *mt = mtime;
+            }
+            INode::File {
+                name,
+                mtime: mt,
+                atime,
+                ..
+            } => {
+                *name = dst_name.clone();
+                *mt = mtime;
+                *atime = mtime;
+            }
+        }
+
+        self.link_child(dst_parent_id, dst_name, src_id)?;
+        Ok(())
+    }
+
+    pub fn delete(&mut self, path: &str, mtime: u64) -> Result<()> {
+        if path == "/" || path.is_empty() {
+            return Err(NamespaceError::NotFound(path.to_string()));
+        }
+        let (parent_path, name) = split_parent_name(path)?;
+        let parent_id = self.resolve_dir(&parent_path)?;
+        let id = self
+            .lookup_child(parent_id, &name)?
+            .ok_or_else(|| NamespaceError::NotFound(path.to_string()))?;
+
+        self.unlink_child(parent_id, &name)?;
+        self.remove_subtree(id, mtime);
+        Ok(())
+    }
+
+    pub fn paths(&self) -> BTreeSet<(String, NodeKind)> {
+        let mut out = BTreeSet::new();
+        self.collect_paths(self.root, String::new(), &mut out);
+        out
+    }
+
+    fn alloc_id(&mut self) -> INodeId {
+        let id = INodeId(self.next_id);
+        self.next_id += 1;
+        id
+    }
+
+    fn resolve(&self, path: &str) -> Result<INodeId> {
+        let components = path_components(path);
+        if components.is_empty() {
+            return Ok(self.root);
+        }
+        let mut current = self.root;
+        for component in components {
+            current = self
+                .lookup_child(current, component)?
+                .ok_or_else(|| NamespaceError::NotFound(path.to_string()))?;
+        }
+        Ok(current)
+    }
+
+    fn resolve_dir(&self, path: &str) -> Result<INodeId> {
+        let id = self.resolve(path)?;
+        match self.inodes.get(&id) {
+            Some(INode::Directory { .. }) => Ok(id),
+            Some(INode::File { .. }) => Err(NamespaceError::NotDirectory(path.to_string())),
+            None => Err(NamespaceError::NotFound(path.to_string())),
+        }
+    }
+
+    fn lookup_child(&self, parent: INodeId, name: &str) -> Result<Option<INodeId>> {
+        match self.inodes.get(&parent) {
+            Some(INode::Directory { children, .. }) => Ok(children.get(name).copied()),
+            Some(INode::File { .. }) => Err(NamespaceError::NotDirectory(format!(
+                "inode {}",
+                parent.0
+            ))),
+            None => Err(NamespaceError::NotFound(format!("inode {}", parent.0))),
+        }
+    }
+
+    fn link_child(&mut self, parent: INodeId, name: String, child: INodeId) -> Result<()> {
+        match self.inodes.get_mut(&parent) {
+            Some(INode::Directory { children, .. }) => {
+                children.insert(name, child);
+                Ok(())
+            }
+            Some(INode::File { .. }) => Err(NamespaceError::NotDirectory(format!(
+                "inode {}",
+                parent.0
+            ))),
+            None => Err(NamespaceError::NotFound(format!("inode {}", parent.0))),
+        }
+    }
+
+    fn unlink_child(&mut self, parent: INodeId, name: &str) -> Result<()> {
+        match self.inodes.get_mut(&parent) {
+            Some(INode::Directory { children, .. }) => {
+                children.remove(name);
+                Ok(())
+            }
+            Some(INode::File { .. }) => Err(NamespaceError::NotDirectory(format!(
+                "inode {}",
+                parent.0
+            ))),
+            None => Err(NamespaceError::NotFound(format!("inode {}", parent.0))),
+        }
+    }
+
+    fn remove_subtree(&mut self, id: INodeId, mtime: u64) {
+        if let Some(INode::Directory { children, .. }) = self.inodes.get(&id).cloned() {
+            for child_id in children.values() {
+                self.remove_subtree(*child_id, mtime);
+            }
+        }
+        let _ = mtime;
+        self.inodes.remove(&id);
+    }
+
+    fn collect_paths(&self, id: INodeId, prefix: String, out: &mut BTreeSet<(String, NodeKind)>) {
+        let Some(inode) = self.inodes.get(&id) else {
+            return;
+        };
+        match inode {
+            INode::Directory { children, .. } => {
+                if !prefix.is_empty() {
+                    out.insert((prefix.clone(), NodeKind::Directory));
+                }
+                for (name, child_id) in children {
+                    let child_path = if prefix.is_empty() {
+                        format!("/{name}")
+                    } else {
+                        format!("{prefix}/{name}")
+                    };
+                    self.collect_paths(*child_id, child_path, out);
+                }
+            }
+            INode::File { .. } => {
+                out.insert((prefix, NodeKind::File));
+            }
+        }
+    }
+}
+
+fn path_components(path: &str) -> Vec<&str> {
+    path.split('/').filter(|s| !s.is_empty()).collect()
+}
+
+fn split_parent_name(path: &str) -> Result<(String, String)> {
+    let normalized = path.trim();
+    if normalized.is_empty() || normalized == "/" {
+        return Err(NamespaceError::NotFound(path.to_string()));
+    }
+    let parts: Vec<&str> = path_components(normalized);
+    if parts.is_empty() {
+        return Err(NamespaceError::NotFound(path.to_string()));
+    }
+    let name = parts.last().unwrap().to_string();
+    let parent = if parts.len() == 1 {
+        "/".to_string()
+    } else {
+        format!("/{}", parts[..parts.len() - 1].join("/"))
+    };
+    Ok((parent, name))
+}
