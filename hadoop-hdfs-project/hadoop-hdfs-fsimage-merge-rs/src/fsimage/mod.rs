@@ -14,6 +14,7 @@
 //! repeats until the section's byte range is exhausted.
 
 pub mod reader;
+pub mod writer;
 
 // The generated code cross-references types via `super`/`super::super`
 // following the protobuf package nesting (`hadoop.hdfs.fsimage` sits
@@ -35,3 +36,4 @@ pub mod proto {
 }
 
 pub use reader::load;
+pub use writer::save;

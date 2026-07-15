@@ -259,6 +259,13 @@ impl Namespace {
         out
     }
 
+    /// Highest inode id ever allocated (monotonic; not reclaimed on
+    /// delete), matching Java's `FSDirectory#getLastInodeId`. Used by
+    /// `fsimage::save` for `INodeSection.lastInodeId`.
+    pub fn last_inode_id(&self) -> u64 {
+        self.next_id.saturating_sub(1).max(ROOT_INODE_ID)
+    }
+
     fn alloc_id(&mut self) -> INodeId {
         let id = INodeId(self.next_id);
         self.next_id += 1;
