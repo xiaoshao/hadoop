@@ -142,11 +142,18 @@ pub fn warn_if_locked(storage_root: &Path) {
     }
 
     let current_lock = storage_root.join("current").join("..").join(LOCK_FILE);
-    if current_lock.is_file() && current_lock != root_lock {
+    if current_lock.is_file() && !same_file(&root_lock, &current_lock) {
         warn!(
             "NameNode storage lock file exists ({}); NameNode may be running",
             current_lock.display()
         );
+    }
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
     }
 }
 
@@ -256,5 +263,27 @@ mod tests {
 
         let err = prepare_workdir(&root, Some(&canon), false).unwrap_err();
         assert!(matches!(err, MergeError::InvalidStorage(_)));
+    }
+
+    #[test]
+    fn prepare_workdir_force_replaces_stale_output() {
+        let d = tempdir().unwrap();
+        let root = d.path().join("nn");
+        let cur = root.join("current");
+        fs::create_dir_all(&cur).unwrap();
+        fs::write(cur.join("VERSION"), b"fresh").unwrap();
+
+        let out = d.path().join("work");
+        fs::create_dir_all(out.join("current")).unwrap();
+        fs::write(out.join("current").join("VERSION"), b"stale").unwrap();
+        fs::write(out.join("stale_marker"), b"leftover").unwrap();
+
+        let got = prepare_workdir(&root, Some(&out), true).unwrap();
+        assert_eq!(got, out);
+        assert_eq!(
+            fs::read_to_string(out.join("current").join("VERSION")).unwrap(),
+            "fresh"
+        );
+        assert!(!out.join("stale_marker").exists());
     }
 }

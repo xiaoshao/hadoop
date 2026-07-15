@@ -3,6 +3,15 @@ use std::fs;
 use tempfile::tempdir;
 
 #[test]
+fn normalize_accepts_storage_root() {
+    let d = tempdir().unwrap();
+    let root = d.path().join("nn");
+    fs::create_dir_all(root.join("current")).unwrap();
+    let got = normalize_storage_root(&root).unwrap();
+    assert_eq!(got, root.canonicalize().unwrap());
+}
+
+#[test]
 fn normalize_accepts_current_dir() {
     let d = tempdir().unwrap();
     let root = d.path().join("nn");
