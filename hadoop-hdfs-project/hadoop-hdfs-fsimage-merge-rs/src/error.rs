@@ -1,3 +1,4 @@
+use crate::namespace::NamespaceError;
 use std::path::PathBuf;
 use thiserror::Error;
 
@@ -11,6 +12,8 @@ pub enum MergeError {
     UnsupportedOpcode { opcode: u8, txid: u64 },
     #[error("compressed fsimage not supported (codec={0})")]
     CompressedImage(String),
+    #[error(transparent)]
+    Namespace(#[from] NamespaceError),
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error(transparent)]
