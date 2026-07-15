@@ -87,6 +87,28 @@ impl Namespace {
         }
     }
 
+    /// Build a namespace from parts loaded out of an fsimage (see
+    /// `crate::fsimage::load`). `next_id` should be one past the highest
+    /// inode id known to the image so that subsequent edit log replay does
+    /// not collide with existing ids.
+    pub fn from_loaded_parts(
+        root: INodeId,
+        inodes: HashMap<INodeId, INode>,
+        next_id: u64,
+        genstamp_v2: u64,
+        last_block_id: u64,
+        txid: u64,
+    ) -> Self {
+        Self {
+            root,
+            inodes,
+            next_id,
+            genstamp_v2,
+            last_block_id,
+            txid,
+        }
+    }
+
     pub fn mkdir(&mut self, path: &str, permission: u16, mtime: u64) -> Result<()> {
         let (parent_path, name) = split_parent_name(path)?;
         let parent_id = self.resolve_dir(&parent_path)?;
