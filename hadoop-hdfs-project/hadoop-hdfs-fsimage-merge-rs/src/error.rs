@@ -12,6 +12,11 @@ pub enum MergeError {
     UnsupportedOpcode { opcode: u8, txid: u64 },
     #[error("compressed fsimage not supported (codec={0})")]
     CompressedImage(String),
+    #[error(
+        "missing edit log segment(s): expected the next segment to start at txid {expected}, \
+         but found {found}"
+    )]
+    EditGap { expected: u64, found: u64 },
     #[error(transparent)]
     Namespace(#[from] NamespaceError),
     #[error(transparent)]

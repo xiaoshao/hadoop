@@ -84,8 +84,9 @@ What it asserts:
    `java_txid - 2` (pinned to `60949` vs. Java's `60951` for this fixture)
    — see "Txid delta vs. Java" below; this is intentional, not a bug.
 3. **Storage isolation smoke test:** running with `--output` + `--force`
-   leaves the original storage's `current/` byte-for-byte unmodified
-   (verified via a recursive file-size snapshot before/after).
+   leaves the original storage's `current/` file listing and sizes
+   unchanged (verified via a recursive file-size snapshot before/after;
+   this checks presence/size per file, not byte-for-byte content).
 
 Manual reproduction of the path/kind comparison:
 

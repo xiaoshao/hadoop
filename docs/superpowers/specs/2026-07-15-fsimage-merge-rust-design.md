@@ -30,7 +30,11 @@ and Java baseline under
 
 1. Rust merge completes with exit code 0
 2. Output is loadable by Hadoop 3.3.6 (`hdfs oiv` and/or NameNode start against a copy)
-3. **Content match** with Java baseline: final applied txid, inode path set, file vs directory types
+3. **Content match** with Java baseline: inode path set, file vs directory types.
+   The final applied txid is allowed to be exactly `java_txid - 2`: Java's
+   `loadFromDisk`/`saveNamespace` opens and then closes its own edit log
+   segment around the merge (2 extra txids) that this offline tool never
+   creates; this delta is approved and does not indicate missing content.
 4. **Not required:** MD5 / byte-for-byte equality with Java fsimage
 
 ## Delivery
