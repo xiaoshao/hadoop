@@ -8,6 +8,10 @@ pub enum MergeError {
     InvalidStorage(PathBuf),
     #[error("output exists (use --force): {0}")]
     OutputExists(PathBuf),
+    #[error(
+        "output path must not be inside the storage directory (copying would recurse): {0}"
+    )]
+    OutputInsideStorage(PathBuf),
     #[error("unsupported edit opcode {opcode} at txid {txid}")]
     UnsupportedOpcode { opcode: u8, txid: u64 },
     #[error("compressed fsimage not supported (codec={0})")]

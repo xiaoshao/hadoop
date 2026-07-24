@@ -56,6 +56,13 @@ pub fn prepare_workdir(
         return Err(MergeError::InvalidStorage(output.to_path_buf()));
     }
 
+    // Reject output under storage (e.g. --storage .../namenode/current → root
+    // .../namenode, --output .../namenode/result-rs). Otherwise copy_dir_all
+    // creates the destination inside the source and recursively nests forever.
+    if is_path_inside(&storage_root, output)? {
+        return Err(MergeError::OutputInsideStorage(output.to_path_buf()));
+    }
+
     if output.exists() {
         if !force {
             return Err(MergeError::OutputExists(output.to_path_buf()));
@@ -195,12 +202,46 @@ fn paths_equal(a: &Path, b: &Path) -> Result<bool, MergeError> {
     Ok(a_canon == b_canon)
 }
 
+/// True if `maybe_child` is the same as `parent` or lies strictly under it.
+fn is_path_inside(parent: &Path, maybe_child: &Path) -> Result<bool, MergeError> {
+    let parent_canon = parent
+        .canonicalize()
+        .unwrap_or_else(|_| parent.to_path_buf());
+    let child_canon = if maybe_child.exists() {
+        maybe_child
+            .canonicalize()
+            .unwrap_or_else(|_| maybe_child.to_path_buf())
+    } else if let Some(p) = maybe_child.parent() {
+        // Output may not exist yet; resolve via existing parent + file name.
+        let parent_of_child = if p.as_os_str().is_empty() {
+            PathBuf::from(".")
+        } else if p.exists() {
+            p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
+        } else {
+            p.to_path_buf()
+        };
+        parent_of_child.join(maybe_child.file_name().unwrap_or_default())
+    } else {
+        maybe_child.to_path_buf()
+    };
+
+    Ok(child_canon.starts_with(&parent_canon))
+}
+
 fn copy_dir_all(src: &Path, dst: &Path) -> Result<(), MergeError> {
     fs::create_dir_all(dst)?;
+    let dst_canon = dst.canonicalize().unwrap_or_else(|_| dst.to_path_buf());
     for entry in fs::read_dir(src)? {
         let entry = entry?;
-        let file_type = entry.file_type()?;
         let src_path = entry.path();
+        // Skip the destination if it appears as a child of src mid-copy
+        // (destination created inside source tree).
+        if let Ok(src_canon) = src_path.canonicalize() {
+            if src_canon == dst_canon || src_canon.starts_with(&dst_canon) {
+                continue;
+            }
+        }
+        let file_type = entry.file_type()?;
         let dst_path = dst.join(entry.file_name());
         if file_type.is_dir() {
             copy_dir_all(&src_path, &dst_path)?;
@@ -263,6 +304,30 @@ mod tests {
 
         let err = prepare_workdir(&root, Some(&canon), false).unwrap_err();
         assert!(matches!(err, MergeError::InvalidStorage(_)));
+    }
+
+    #[test]
+    fn prepare_workdir_rejects_output_inside_storage() {
+        let d = tempdir().unwrap();
+        let root = d.path().join("nn");
+        fs::create_dir_all(root.join("current")).unwrap();
+        let out = root.join("result-rs");
+
+        let err = prepare_workdir(&root, Some(&out), false).unwrap_err();
+        assert!(matches!(err, MergeError::OutputInsideStorage(_)));
+    }
+
+    #[test]
+    fn prepare_workdir_rejects_output_inside_normalized_storage() {
+        // --storage .../nn/current normalizes to .../nn; output under nn must fail.
+        let d = tempdir().unwrap();
+        let root = d.path().join("nn");
+        let current = root.join("current");
+        fs::create_dir_all(&current).unwrap();
+        let out = root.join("result-rs");
+
+        let err = prepare_workdir(&current, Some(&out), false).unwrap_err();
+        assert!(matches!(err, MergeError::OutputInsideStorage(_)));
     }
 
     #[test]

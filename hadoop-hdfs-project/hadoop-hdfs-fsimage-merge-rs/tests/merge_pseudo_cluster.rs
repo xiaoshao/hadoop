@@ -27,11 +27,17 @@
 //! offline merge that never opens/writes edit log segments, so it correctly
 //! stops at the last txid actually present in the input
 //! (`edits_inprogress_0000000000000060949`, whose only real op is
-//! `OP_START_LOG_SEGMENT` at txid 60949) and writes `seen_txid = txid + 1`.
+//! `OP_START_LOG_SEGMENT` at txid 60949).
+//!
+//! After writing the image it also makes the storage NameNode-bootable:
+//! `seen_txid = imageTxId` (not `+ 1`) and removes consumed
+//! `edits_inprogress_*` files. Java can write `seen_txid = imageTxId + 1`
+//! only because it opens a matching fresh edit segment at that txid.
+//!
 //! On this fixture that means:
 //!
-//! - Java image txid: **60951**, `seen_txid` = 60952
-//! - Rust image txid: **60949**, `seen_txid` = 60950 (`JAVA_TXID - 2`)
+//! - Java image txid: **60951**, `seen_txid` = 60952 (with covering edits)
+//! - Rust image txid: **60949**, `seen_txid` = 60949 (`JAVA_TXID - 2`)
 //!
 //! This is a structural, documented difference, not a bug — we assert the
 //! exact delta below rather than aligning the two ad hoc.
@@ -206,7 +212,26 @@ fn merge_pseudo_cluster_matches_java_paths_and_txid() {
         .trim()
         .parse::<u64>()
         .expect("seen_txid not a number");
-    assert_eq!(seen_txid, final_txid + 1);
+    assert_eq!(
+        seen_txid, final_txid,
+        "seen_txid must equal image txid so NameNode does not demand a missing edit"
+    );
+
+    // Consumed in-progress segments must not remain (would cause edit-gap on NN start).
+    let leftover_inprogress: Vec<_> = std::fs::read_dir(workdir.join("current"))
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            e.file_name()
+                .to_str()
+                .map(|n| n.starts_with("edits_inprogress_"))
+                .unwrap_or(false)
+        })
+        .collect();
+    assert!(
+        leftover_inprogress.is_empty(),
+        "in-progress edits must be removed after checkpoint: {leftover_inprogress:?}"
+    );
 
     let rust_image = find_written_image(&workdir.join("current"), final_txid);
 

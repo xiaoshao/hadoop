@@ -1,13 +1,18 @@
 //! Offline `saveNamespace`-equivalent: load the latest fsimage, replay
 //! newer edit log segments into it, and write out a new checkpoint image.
 //!
-//! Txid bookkeeping mirrors `FSImage#saveNamespace` /
-//! `FSImage#getCorrectLastAppliedOrWrittenTxId`: the new image is named
-//! after the last applied edit txid (`imageTxId`), and `seen_txid` is
-//! written as `imageTxId + 1` (`FSImage#saveNamespace` calls
-//! `storage.writeTransactionIdFileToStorage(imageTxId + 1)`), matching the
-//! `fsimage_...60951` / `seen_txid=60952` Java baseline observed on the
-//! pseudo-cluster acceptance data.
+//! Txid bookkeeping for a bootable offline checkpoint:
+//! - The new image is named after the last applied edit txid (`imageTxId`).
+//! - `seen_txid` is written as **`imageTxId`** (not `imageTxId + 1`).
+//! - All `edits_inprogress_*` files are removed: their contents are already
+//!   in the new image, and leaving them would make NameNode finalize a stale
+//!   segment and then demand a missing `imageTxId + 1` edit (edit gap).
+//!
+//! Java's live `FSImage#saveNamespace` writes `seen_txid = imageTxId + 1`
+//! only because it also opens a fresh edit segment at that txid
+//! (`startLogSegmentAndWriteHeaderTxn`). This offline tool does not open
+//! edit segments, so matching `+ 1` without that segment is incorrect and
+//! prevents NameNode from starting on the merge output.
 
 use std::fs;
 use std::path::Path;
@@ -51,9 +56,35 @@ pub fn merge_workdir(storage_root: &Path) -> Result<u64, MergeError> {
     fsimage::save(&image_path, &ns)?;
     info!("wrote {}", image_path.display());
 
-    write_seen_txid(&current, final_txid + 1)?;
+    finalize_storage_after_checkpoint(&current, final_txid)?;
 
     Ok(final_txid)
+}
+
+/// Make `current/` NameNode-bootable after writing `fsimage_<final_txid>`:
+/// drop consumed in-progress edit segments and align `seen_txid` to the image.
+fn finalize_storage_after_checkpoint(current: &Path, final_txid: u64) -> Result<(), MergeError> {
+    remove_inprogress_edit_segments(current)?;
+    write_seen_txid(current, final_txid)?;
+    info!(
+        "checkpoint storage finalized: seen_txid={final_txid}, in-progress edits removed"
+    );
+    Ok(())
+}
+
+fn remove_inprogress_edit_segments(current: &Path) -> Result<(), MergeError> {
+    for entry in fs::read_dir(current)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if name.starts_with("edits_inprogress_") {
+            info!("removing consumed {}", entry.path().display());
+            fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 fn write_seen_txid(current: &Path, txid: u64) -> Result<(), MergeError> {
@@ -113,6 +144,7 @@ fn validate_no_gaps(segs: &[EditSegment], base_txid: u64) -> Result<(), MergeErr
 mod tests {
     use super::*;
     use std::path::PathBuf;
+    use tempfile::tempdir;
 
     fn seg(start: u64, end: Option<u64>) -> EditSegment {
         EditSegment {
@@ -121,6 +153,27 @@ mod tests {
             end_txid: end,
             in_progress: end.is_none(),
         }
+    }
+
+    #[test]
+    fn finalize_storage_sets_seen_txid_to_image_and_drops_inprogress() {
+        let d = tempdir().unwrap();
+        let current = d.path().join("current");
+        fs::create_dir_all(&current).unwrap();
+        fs::write(current.join("edits_inprogress_0000000000000060949"), b"x").unwrap();
+        fs::write(current.join("edits_0000000000000060946-0000000000000060948"), b"y").unwrap();
+        fs::write(current.join("seen_txid"), b"60950").unwrap();
+
+        finalize_storage_after_checkpoint(&current, 60949).unwrap();
+
+        let seen = fs::read_to_string(current.join("seen_txid")).unwrap();
+        assert_eq!(seen, "60949");
+        assert!(!current
+            .join("edits_inprogress_0000000000000060949")
+            .exists());
+        assert!(current
+            .join("edits_0000000000000060946-0000000000000060948")
+            .exists());
     }
 
     #[test]

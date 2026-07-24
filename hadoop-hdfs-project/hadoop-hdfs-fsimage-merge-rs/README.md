@@ -31,19 +31,20 @@ fsimage-merge --storage <namenode_storage_root|.../current> \
 - `--storage` (required): a NameNode storage root (the directory that
   contains `current/`) *or* the `current/` directory itself.
 - `--output` (optional): merge into a copy of the storage under this path
-  instead of in place. Must differ from `--storage`. Requires `--force` if
-  the path already exists (it is removed and replaced).
+  instead of in place. Must differ from `--storage` and **must not be inside**
+  the storage tree (otherwise the copy would recurse into itself). Requires
+  `--force` if the path already exists (it is removed and replaced).
 - Warns (does not fail) if `in_use.lock` is present, since the MVP doesn't
   coordinate with a live NameNode.
 - On success, prints the workdir and the final applied txid to stdout;
   diagnostics go to stderr.
 
-Example, merging into a fresh copy so the original storage is left alone:
+Example, merging into a fresh copy **outside** the storage tree:
 
 ```bash
 ./target/release/fsimage-merge \
   --storage /Users/zwshao/hadoop/run/pseudo-hdfs/namenode/current \
-  --output  /Users/zwshao/hadoop/run/pseudo-hdfs/namenode/result-rs \
+  --output  /Users/zwshao/hadoop/run/pseudo-hdfs/namenode-result-rs \
   --force
 ```
 
