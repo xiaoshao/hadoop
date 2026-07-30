@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Licensed under the Apache License, Version 2.0
+#
+# Wrapper for FsImageMergeTool (hadoop-hdfs-fsimage-merge-*.jar).
+# Prepend that JAR to HADOOP_CLASSPATH so it overrides any stale copy in hadoop-hdfs.jar.
+# Requires a built Hadoop distribution or dev classpath via HADOOP_HOME.
+set -euo pipefail
+if [[ -z "${HADOOP_HOME:-}" ]]; then
+  echo "HADOOP_HOME is not set." >&2
+  exit 1
+fi
+exec "$HADOOP_HOME/bin/hadoop" \
+  org.apache.hadoop.hdfs.server.namenode.FsImageMergeTool "$@"
