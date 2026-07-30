@@ -62,12 +62,12 @@ cargo clippy --all-targets
 (`run/pseudo-hdfs/namenode/current`, not checked into git) and compares the
 result to a Java `FsImageMergeTool` baseline
 (`run/pseudo-hdfs/namenode/result/current/fsimage_0000000000000060951`)
-using the real Hadoop 3.3.6 `hdfs oiv` tool. It needs a JDK 21 and a built
-Hadoop 3.3.6 distribution:
+using the real Hadoop 3.3.1 `hdfs oiv` tool. It needs a JDK 21 and a built
+Hadoop 3.3.1 distribution:
 
 ```bash
 export JAVA_HOME=$(/usr/libexec/java_home -v 21)
-export HADOOP_HOME=/Users/zwshao/hadoop/hadoop-dist/target/hadoop-3.3.6
+export HADOOP_HOME=/Users/zwshao/hadoop/hadoop-dist/target/hadoop-3.3.1
 export PATH="$JAVA_HOME/bin:$HADOOP_HOME/bin:$PATH"
 
 cargo test --test merge_pseudo_cluster -- --nocapture
@@ -112,7 +112,7 @@ matching this delta to zero.
 
 ## Format / opcode support (MVP)
 
-Target: Hadoop **3.3.6**, `layoutVersion = -66`, uncompressed fsimage only
+Target: Hadoop **3.3.1**, `layoutVersion = -66`, uncompressed fsimage only
 (a set `FileSummary.codec` fails with a clear error).
 
 **FsImage sections:** `FileSummary`, `NS_INFO`, `INodeSection`,
@@ -138,7 +138,7 @@ simply skipped, not an error.
 | `OP_ALLOCATE_BLOCK_ID` | 32 | Update last-block-id counter |
 | `OP_ADD_BLOCK` | 33 | Append a block to a file under construction |
 
-Opcode byte values and field layouts are taken directly from Hadoop 3.3.6's
+Opcode byte values and field layouts are taken directly from Hadoop 3.3.1's
 `FSEditLogOpCodes.java` / `FSEditLogOp.java`.
 
 ## Non-goals
@@ -146,4 +146,4 @@ Opcode byte values and field layouts are taken directly from Hadoop 3.3.6's
 Full NameNode semantics (HA, JournalNodes, snapshots, EC policies,
 encryption zones, quotas beyond "no quota", cache directives), byte-exact
 parity with Java's `FSImage.saveNamespace`, and support for every opcode in
-HDFS 3.3.6 — see the design doc for the full list.
+HDFS 3.3.1 — see the design doc for the full list.

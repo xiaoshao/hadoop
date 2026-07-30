@@ -1,9 +1,9 @@
 //! Acceptance test: run the real `fsimage-merge` binary against the local
 //! pseudo-cluster storage and compare the result to the Java
-//! `FsImageMergeTool` baseline using the real Hadoop 3.3.6 `hdfs oiv` tool.
+//! `FsImageMergeTool` baseline using the real Hadoop 3.3.1 `hdfs oiv` tool.
 //!
 //! This is a black-box, environment-dependent test: it needs a JDK 21 and a
-//! built Hadoop 3.3.6 distribution to run `hdfs oiv`, plus the fixture data
+//! built Hadoop 3.3.1 distribution to run `hdfs oiv`, plus the fixture data
 //! under `run/pseudo-hdfs/` (not checked into git). If either is missing,
 //! the tests print a `skip:` message and pass trivially, matching the style
 //! of the other fixture-dependent tests in this crate
@@ -12,7 +12,7 @@
 //! To run for real:
 //! ```bash
 //! export JAVA_HOME=$(/usr/libexec/java_home -v 21)
-//! export HADOOP_HOME=/Users/zwshao/hadoop/hadoop-dist/target/hadoop-3.3.6
+//! export HADOOP_HOME=/Users/zwshao/hadoop/hadoop-dist/target/hadoop-3.3.1
 //! cargo test --test merge_pseudo_cluster -- --nocapture
 //! ```
 //!
@@ -64,7 +64,7 @@ struct HadoopEnv {
 fn hadoop_env() -> Option<HadoopEnv> {
     let hadoop_home = std::env::var_os("HADOOP_HOME")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/Users/zwshao/hadoop/hadoop-dist/target/hadoop-3.3.6"));
+        .unwrap_or_else(|| PathBuf::from("/Users/zwshao/hadoop/hadoop-dist/target/hadoop-3.3.1"));
     let hdfs_bin = hadoop_home.join("bin").join("hdfs");
     if !hdfs_bin.is_file() {
         eprintln!(

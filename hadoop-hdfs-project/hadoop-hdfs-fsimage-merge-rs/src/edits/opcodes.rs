@@ -1,6 +1,6 @@
 //! MVP FSEditLog opcode decoders, applied directly to a [`Namespace`].
 //!
-//! Opcode byte values and field layouts verified against Hadoop 3.3.6:
+//! Opcode byte values and field layouts verified against Hadoop 3.3.1:
 //! `FSEditLogOpCodes.java` (opcode bytes) and the corresponding `*Op` subclasses'
 //! `readFields` in `FSEditLogOp.java`, for layoutVersion -66.
 

@@ -1,6 +1,6 @@
 //! Low-level binary readers for the FSEditLog on-disk format (layoutVersion -66).
 //!
-//! Field encodings are taken from Hadoop 3.3.6 sources:
+//! Field encodings are taken from Hadoop 3.3.1 sources:
 //! - Fixed-width big-endian ints/longs: `org.apache.hadoop.io.{Int,Long,Short}Writable`
 //!   as used via `FSImageSerialization.read{Int,Long,Short}`.
 //! - `read_hadoop_string`: `FSImageSerialization.readString` (`DeprecatedUTF8`),

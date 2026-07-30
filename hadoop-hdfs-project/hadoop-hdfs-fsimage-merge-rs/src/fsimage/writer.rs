@@ -26,7 +26,7 @@ use super::proto::hadoop::hdfs::fsimage as pb;
 const MAGIC: &[u8] = b"HDFSIMG1";
 const FILE_VERSION: u32 = 1;
 
-/// HDFS 3.3.6 NameNode layout version (`-66`), stored as the bit pattern
+/// HDFS 3.3.1 NameNode layout version (`-66`), stored as the bit pattern
 /// of the signed value reinterpreted as the proto's `uint32` field --
 /// matches how Java's `FileSummary.layoutVersion` round-trips a negative
 /// `int` (verified against a real fsimage's on-disk bytes).
