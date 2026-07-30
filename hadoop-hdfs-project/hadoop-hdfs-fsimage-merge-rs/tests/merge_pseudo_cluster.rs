@@ -2,7 +2,7 @@
 //! pseudo-cluster storage and compare the result to the Java
 //! `FsImageMergeTool` baseline using the real Hadoop 3.3.1 `hdfs oiv` tool.
 //!
-//! This is a black-box, environment-dependent test: it needs a JDK 21 and a
+//! This is a black-box, environment-dependent test: it needs a JDK 8 and a
 //! built Hadoop 3.3.1 distribution to run `hdfs oiv`, plus the fixture data
 //! under `run/pseudo-hdfs/` (not checked into git). If either is missing,
 //! the tests print a `skip:` message and pass trivially, matching the style
@@ -11,7 +11,7 @@
 //!
 //! To run for real:
 //! ```bash
-//! export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+//! export JAVA_HOME=$(/usr/libexec/java_home -v 1.8)
 //! export HADOOP_HOME=/Users/zwshao/hadoop/hadoop-dist/target/hadoop-3.3.1
 //! cargo test --test merge_pseudo_cluster -- --nocapture
 //! ```
@@ -26,8 +26,8 @@
 //! real `FSEditLog`, not part of the input data. This Rust tool is a pure
 //! offline merge that never opens/writes edit log segments, so it correctly
 //! stops at the last txid actually present in the input
-//! (`edits_inprogress_0000000000000060949`, whose only real op is
-//! `OP_START_LOG_SEGMENT` at txid 60949).
+//! (`edits_inprogress_0000000000000000634`, whose only real op is
+//! `OP_START_LOG_SEGMENT` at txid 634).
 //!
 //! After writing the image it also makes the storage NameNode-bootable:
 //! `seen_txid = imageTxId` (not `+ 1`) and removes consumed
@@ -36,8 +36,8 @@
 //!
 //! On this fixture that means:
 //!
-//! - Java image txid: **60951**, `seen_txid` = 60952 (with covering edits)
-//! - Rust image txid: **60949**, `seen_txid` = 60949 (`JAVA_TXID - 2`)
+//! - Java image txid: **636**, `seen_txid` = 637 (with covering edits)
+//! - Rust image txid: **634**, `seen_txid` = 634 (`JAVA_TXID - 2`)
 //!
 //! This is a structural, documented difference, not a bug — we assert the
 //! exact delta below rather than aligning the two ad hoc.
@@ -48,7 +48,7 @@ use std::process::Command;
 
 const STORAGE: &str = "/Users/zwshao/hadoop/run/pseudo-hdfs/namenode/current";
 const JAVA_IMAGE: &str =
-    "/Users/zwshao/hadoop/run/pseudo-hdfs/namenode/result/current/fsimage_0000000000000060951";
+    "/Users/zwshao/hadoop/run/pseudo-hdfs/namenode/result/current/fsimage_0000000000000000636";
 const APPROVED_TXID_DELTA: u64 = 2;
 
 struct HadoopEnv {
@@ -204,8 +204,8 @@ fn merge_pseudo_cluster_matches_java_paths_and_txid() {
     );
     // Pin the concrete fixture values too, so a change here is visible as
     // an intentional update rather than a silently-shifting delta.
-    assert_eq!(final_txid, 60949, "rust final txid drifted for this fixture");
-    assert_eq!(java_txid, 60951, "java baseline txid drifted for this fixture");
+    assert_eq!(final_txid, 634, "rust final txid drifted for this fixture");
+    assert_eq!(java_txid, 636, "java baseline txid drifted for this fixture");
 
     let seen_txid = std::fs::read_to_string(workdir.join("current").join("seen_txid"))
         .expect("seen_txid missing")
