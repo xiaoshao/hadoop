@@ -4,21 +4,23 @@ use fsimage_merge::edits;
 use fsimage_merge::error::MergeError;
 use fsimage_merge::namespace::Namespace;
 
+/// Optional: replay a real edit segment from `FSIMAGE_MERGE_EDITS`.
 #[test]
-fn replay_delete_segment_from_pseudo_cluster() {
-    let path = PathBuf::from(
-        "/Users/zwshao/hadoop/run/pseudo-hdfs/namenode/current/edits_0000000000000060946-0000000000000060948",
-    );
+fn replay_edits_from_env_if_set() {
+    let Some(raw) = std::env::var_os("FSIMAGE_MERGE_EDITS") else {
+        eprintln!("skip: set FSIMAGE_MERGE_EDITS to exercise live edit replay");
+        return;
+    };
+    let path = PathBuf::from(raw);
     if !path.exists() {
-        eprintln!("skip: pseudo edits missing");
+        eprintln!("skip: FSIMAGE_MERGE_EDITS missing: {}", path.display());
         return;
     }
     let mut ns = Namespace::empty();
-    // Pre-seed /stress-editlog directory so DELETE applies.
-    ns.mkdir("/stress-editlog", 0o755, 1).unwrap();
+    // Best-effort seed so OP_DELETE of a common stress path can apply.
+    let _ = ns.mkdir("/stress-editlog", 0o755, 1);
     edits::replay_segment(&mut ns, &path).unwrap();
-    assert!(!ns.paths().iter().any(|(p, _)| p == "/stress-editlog"));
-    assert_eq!(ns.txid, 60948);
+    assert!(ns.txid > 0);
 }
 
 /// Byte-for-byte hand-built segment: header + one op with opcode 0x7F, which

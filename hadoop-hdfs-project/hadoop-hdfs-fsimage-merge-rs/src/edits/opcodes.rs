@@ -1,8 +1,7 @@
 //! MVP FSEditLog opcode decoders, applied directly to a [`Namespace`].
 //!
-//! Opcode byte values and field layouts verified against Hadoop 3.3.1:
-//! `FSEditLogOpCodes.java` (opcode bytes) and the corresponding `*Op` subclasses'
-//! `readFields` in `FSEditLogOp.java`, for layoutVersion -66.
+//! Opcode byte values and field layouts for NameNode layoutVersion -66
+//! (FSEditLog opcode bytes + `*Op.readFields` layouts).
 
 use crate::edits::format::Reader;
 use crate::error::MergeError;

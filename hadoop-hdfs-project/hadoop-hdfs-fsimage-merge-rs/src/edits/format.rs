@@ -1,14 +1,10 @@
 //! Low-level binary readers for the FSEditLog on-disk format (layoutVersion -66).
 //!
-//! Field encodings are taken from Hadoop 3.3.1 sources:
-//! - Fixed-width big-endian ints/longs: `org.apache.hadoop.io.{Int,Long,Short}Writable`
-//!   as used via `FSImageSerialization.read{Int,Long,Short}`.
-//! - `read_hadoop_string`: `FSImageSerialization.readString` (`DeprecatedUTF8`),
-//!   a 2-byte big-endian length prefix followed by UTF-8 bytes.
-//! - `read_vint`/`read_vlong`: `org.apache.hadoop.io.WritableUtils` variable-length
-//!   integer encoding.
-//! - `read_text_string`: `org.apache.hadoop.io.Text.readString`, a VInt length
-//!   prefix followed by UTF-8 bytes. Used by `PermissionStatus` user/group names.
+//! Field encodings match the HDFS FSEditLog wire format (layoutVersion -66):
+//! - Fixed-width big-endian ints/longs
+//! - `read_hadoop_string`: 2-byte big-endian length + UTF-8 (`DeprecatedUTF8`)
+//! - `read_vint`/`read_vlong`: Hadoop WritableUtils variable-length integers
+//! - `read_text_string`: VInt length + UTF-8 (PermissionStatus user/group)
 
 use anyhow::anyhow;
 

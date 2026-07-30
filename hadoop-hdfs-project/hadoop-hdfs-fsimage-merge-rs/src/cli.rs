@@ -5,7 +5,7 @@ use crate::checkpoint;
 use crate::storage;
 
 #[derive(Parser, Debug)]
-#[command(name = "fsimage-merge", about = "Offline merge fsimage + edits (HDFS 3.3.1)")]
+#[command(name = "fsimage-merge", about = "Offline merge fsimage + edits")]
 pub struct Args {
     #[arg(long)]
     pub storage: PathBuf,

@@ -12,35 +12,35 @@ fn hex_digest(bytes: &[u8]) -> String {
         .collect()
 }
 
-const PSEUDO_FSIMAGE_540: &str =
-    "/Users/zwshao/hadoop/run/pseudo-hdfs/namenode/current/fsimage_0000000000000000540";
-
 #[test]
-fn write_then_oiv_loadable_smoke() {
-    let p = PathBuf::from(PSEUDO_FSIMAGE_540);
-    if !p.exists() {
-        eprintln!("skip: pseudo fsimage missing");
-        return;
-    }
-    let ns = fsimage::load(&p).unwrap();
+fn write_then_rust_reload_smoke() {
+    let mut ns = Namespace::empty();
+    ns.mkdir("/a", 0o755, 10).unwrap();
+    ns.add_file("/a/f", 3, 0o644, 11).unwrap();
+    ns.add_block(
+        "/a/f",
+        Block {
+            id: 1,
+            genstamp: 1001,
+            num_bytes: 128,
+        },
+    )
+    .unwrap();
+    ns.close_file("/a/f").unwrap();
+    ns.txid = 42;
 
     let dir = tempfile::tempdir().unwrap();
-    let out = dir.path().join("fsimage_0000000000000000540");
+    let out = dir.path().join("fsimage_0000000000000000042");
     fsimage::save(&out, &ns).unwrap();
 
     let bytes = fs::read(&out).unwrap();
     assert!(bytes.starts_with(b"HDFSIMG1"));
 
-    let md5_path = dir.path().join("fsimage_0000000000000000540.md5");
+    let md5_path = dir.path().join("fsimage_0000000000000000042.md5");
     assert!(md5_path.is_file());
     let md5_line = fs::read_to_string(&md5_path).unwrap();
-    assert!(md5_line.ends_with(" *fsimage_0000000000000000540\n"));
-    let hex = md5_line.split(' ').next().unwrap();
-    assert_eq!(hex.len(), 32);
-    assert!(hex.chars().all(|c| c.is_ascii_hexdigit()));
+    assert!(md5_line.ends_with(" *fsimage_0000000000000000042\n"));
 
-    // Our own reader must be able to load what we just wrote, and see the
-    // same paths + txid as the source image (round trip).
     let reloaded = fsimage::load(&out).unwrap();
     assert_eq!(reloaded.txid, ns.txid);
     assert_eq!(reloaded.paths(), ns.paths());
@@ -90,4 +90,26 @@ fn md5_file_matches_written_bytes() {
         fs::read_to_string(dir.path().join("fsimage_0000000000000000000.md5")).unwrap();
     let hex = md5_line.split(' ').next().unwrap();
     assert_eq!(hex, expected_hex);
+}
+
+/// Optional: round-trip a real image from `FSIMAGE_MERGE_FSIMAGE` using only
+/// the Rust reader/writer (no Java).
+#[test]
+fn write_reload_env_fsimage_if_set() {
+    let Some(raw) = std::env::var_os("FSIMAGE_MERGE_FSIMAGE") else {
+        eprintln!("skip: set FSIMAGE_MERGE_FSIMAGE for live round-trip");
+        return;
+    };
+    let p = PathBuf::from(raw);
+    if !p.exists() {
+        eprintln!("skip: FSIMAGE_MERGE_FSIMAGE missing: {}", p.display());
+        return;
+    }
+    let ns = fsimage::load(&p).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join(format!("fsimage_{:019}", ns.txid));
+    fsimage::save(&out, &ns).unwrap();
+    let reloaded = fsimage::load(&out).unwrap();
+    assert_eq!(reloaded.txid, ns.txid);
+    assert_eq!(reloaded.paths(), ns.paths());
 }

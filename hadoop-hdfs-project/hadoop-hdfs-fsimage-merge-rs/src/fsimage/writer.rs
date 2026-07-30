@@ -1,15 +1,13 @@
 //! Writing HDFS `fsimage_*` files (uncompressed protobuf format, layout
-//! version -66), mirroring `FSImageFormatProtobuf.Saver` /
-//! `FSImageFormatPBINode.Saver` for the sections this crate models.
+//! version -66).
 //!
 //! `NS_INFO`, `INODE`, and `INODE_DIR` are emitted with real data; a
 //! minimal `STRING_TABLE` stub is also written so owner/group name lookups
-//! don't crash `hdfs oiv` (see `build_string_table_section`). All other
-//! sections (SNAPSHOT*, SECRET_MANAGER, CACHE_MANAGER, ERASURE_CODING,
-//! INODE_REFERENCE, FILES_UNDERCONSTRUCTION) are omitted entirely --
-//! per `FSImageFormatProtobuf.Loader#loadInternal`, sections absent from
-//! `FileSummary.sections` are simply never dispatched on load (no
-//! failure), so omitting them is safe for this MVP.
+//! succeed on load (see `build_string_table_section`). All other sections
+//! (SNAPSHOT*, SECRET_MANAGER, CACHE_MANAGER, ERASURE_CODING,
+//! INODE_REFERENCE, FILES_UNDERCONSTRUCTION) are omitted — loaders skip
+//! sections absent from `FileSummary.sections`, so omitting them is safe
+//! for this MVP.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -26,10 +24,9 @@ use super::proto::hadoop::hdfs::fsimage as pb;
 const MAGIC: &[u8] = b"HDFSIMG1";
 const FILE_VERSION: u32 = 1;
 
-/// HDFS 3.3.1 NameNode layout version (`-66`), stored as the bit pattern
-/// of the signed value reinterpreted as the proto's `uint32` field --
-/// matches how Java's `FileSummary.layoutVersion` round-trips a negative
-/// `int` (verified against a real fsimage's on-disk bytes).
+/// NameNode layout version (`-66`), stored as the bit pattern of the signed
+/// value reinterpreted as the proto `uint32` field (same on-disk encoding
+/// as HDFS `FileSummary.layoutVersion`).
 const LAYOUT_VERSION: u32 = (-66i32) as u32;
 
 /// Default block size used when a file's fsimage record doesn't carry one;
@@ -155,7 +152,7 @@ fn build_inode_dir_section(ns: &Namespace) -> Vec<u8> {
 /// ownership, only the permission mode bits -- see `namespace::INode`).
 const STUB_OWNER: &str = "unknown";
 
-/// Minimal `STRING_TABLE` stub so `hdfs oiv` / NameNode load can resolve an
+/// Minimal `STRING_TABLE` stub so loaders can resolve an
 /// owner/group name for every inode instead of crashing on a null lookup
 /// (`PBImageTextWriter#append` NPEs on a null field). We write `numEntry=1,
 /// maskBits=0`: with `maskBits=0`, `SerialNumberManager.StringTable#get`

@@ -8,11 +8,11 @@
 //!   in the new image, and leaving them would make NameNode finalize a stale
 //!   segment and then demand a missing `imageTxId + 1` edit (edit gap).
 //!
-//! Java's live `FSImage#saveNamespace` writes `seen_txid = imageTxId + 1`
-//! only because it also opens a fresh edit segment at that txid
-//! (`startLogSegmentAndWriteHeaderTxn`). This offline tool does not open
-//! edit segments, so matching `+ 1` without that segment is incorrect and
-//! prevents NameNode from starting on the merge output.
+//! Offline tools that drive a live NameNode `saveNamespace` may write
+//! `seen_txid = imageTxId + 1` because they also open a fresh edit segment
+//! at that txid. This offline tool does not open edit segments, so matching
+//! `+ 1` without that segment is incorrect and prevents NameNode from
+//! starting on the merge output.
 
 use std::fs;
 use std::path::Path;
@@ -160,19 +160,19 @@ mod tests {
         let d = tempdir().unwrap();
         let current = d.path().join("current");
         fs::create_dir_all(&current).unwrap();
-        fs::write(current.join("edits_inprogress_0000000000000060949"), b"x").unwrap();
-        fs::write(current.join("edits_0000000000000060946-0000000000000060948"), b"y").unwrap();
-        fs::write(current.join("seen_txid"), b"60950").unwrap();
+        fs::write(current.join("edits_inprogress_0000000000000000100"), b"x").unwrap();
+        fs::write(current.join("edits_0000000000000000090-0000000000000000099"), b"y").unwrap();
+        fs::write(current.join("seen_txid"), b"101").unwrap();
 
-        finalize_storage_after_checkpoint(&current, 60949).unwrap();
+        finalize_storage_after_checkpoint(&current, 100).unwrap();
 
         let seen = fs::read_to_string(current.join("seen_txid")).unwrap();
-        assert_eq!(seen, "60949");
+        assert_eq!(seen, "100");
         assert!(!current
-            .join("edits_inprogress_0000000000000060949")
+            .join("edits_inprogress_0000000000000000100")
             .exists());
         assert!(current
-            .join("edits_0000000000000060946-0000000000000060948")
+            .join("edits_0000000000000000090-0000000000000000099")
             .exists());
     }
 
