@@ -24,4 +24,4 @@ Maven:
 
   mvn -pl :hadoop-hdfs-fsimage-merge -am package -DskipTests
 
-Artifact: hadoop-hdfs-project/hadoop-hdfs-fsimage-merge/target/hadoop-hdfs-fsimage-merge-3.3.6.jar
+Artifact: hadoop-hdfs-project/hadoop-hdfs-fsimage-merge/target/hadoop-hdfs-fsimage-merge-3.3.1.jar
