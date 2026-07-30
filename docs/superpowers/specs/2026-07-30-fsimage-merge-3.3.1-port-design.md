@@ -1,7 +1,7 @@
 # FsImage Merge — Port Java + Rust Tools to Hadoop 3.3.1 (Design)
 
 **Date:** 2026-07-30  
-**Status:** Pending user review  
+**Status:** Implemented  
 **Approach:** A — new branch from `upsteam/branch-3.3.1`, copy merge modules, adapt, re-format pseudo-cluster  
 **Related:** `docs/superpowers/specs/2026-07-15-fsimage-merge-rust-design.md` (3.3.6 baseline)
 

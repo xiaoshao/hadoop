@@ -20,8 +20,10 @@ or, from inside the .../namenode/current directory:
 
 See --help on the tool for options. NameNode must not be writing the storage.
 
-Maven:
+Maven (JDK 8, Hadoop 3.3.1):
 
+  export JAVA_HOME=$(/usr/libexec/java_home -v 1.8)
+  export HADOOP_HOME=/Users/zwshao/hadoop/hadoop-dist/target/hadoop-3.3.1
   mvn -pl :hadoop-hdfs-fsimage-merge -am package -DskipTests
 
 Artifact: hadoop-hdfs-project/hadoop-hdfs-fsimage-merge/target/hadoop-hdfs-fsimage-merge-3.3.1.jar

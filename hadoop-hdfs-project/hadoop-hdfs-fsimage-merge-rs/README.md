@@ -10,12 +10,15 @@ Design doc:
 
 ## Build
 
-Requires a `protoc` binary on `PATH` (fsimage.proto is compiled at build
-time via `prost-build`); on macOS: `brew install protobuf`.
+Requires JDK 8 (Hadoop 3.3.1), a built HDFS dist for `HADOOP_HOME`, and a
+`protoc` binary on `PATH` (fsimage.proto is compiled at build time via
+`prost-build`); on macOS: `brew install protobuf`.
 
 ```bash
-cd hadoop-hdfs-project/hadoop-hdfs-fsimage-merge-rs
-cargo build --release
+export JAVA_HOME=$(/usr/libexec/java_home -v 1.8)
+export HADOOP_HOME=/Users/zwshao/hadoop/hadoop-dist/target/hadoop-3.3.1
+mvn -pl :hadoop-hdfs-fsimage-merge -am package -DskipTests
+cd hadoop-hdfs-project/hadoop-hdfs-fsimage-merge-rs && cargo build --release
 ```
 
 Binary: `target/release/fsimage-merge` (or the `$CARGO_TARGET_DIR`-relative
@@ -61,12 +64,12 @@ cargo clippy --all-targets
 `fsimage-merge` binary against the local pseudo-cluster storage
 (`run/pseudo-hdfs/namenode/current`, not checked into git) and compares the
 result to a Java `FsImageMergeTool` baseline
-(`run/pseudo-hdfs/namenode/result/current/fsimage_0000000000000060951`)
-using the real Hadoop 3.3.1 `hdfs oiv` tool. It needs a JDK 21 and a built
+(`run/pseudo-hdfs/namenode/result/current/fsimage_0000000000000000636`)
+using the real Hadoop 3.3.1 `hdfs oiv` tool. It needs JDK 8 and a built
 Hadoop 3.3.1 distribution:
 
 ```bash
-export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+export JAVA_HOME=$(/usr/libexec/java_home -v 1.8)
 export HADOOP_HOME=/Users/zwshao/hadoop/hadoop-dist/target/hadoop-3.3.1
 export PATH="$JAVA_HOME/bin:$HADOOP_HOME/bin:$PATH"
 
@@ -82,7 +85,7 @@ What it asserts:
    kind (`hdfs oiv -p Delimited`, `Path` + `Permission[0]` columns) in the
    Rust output equals the Java baseline's — reproduced manually below.
 2. **Approved txid delta:** the Rust image's txid is exactly
-   `java_txid - 2` (pinned to `60949` vs. Java's `60951` for this fixture)
+   `java_txid - 2` (pinned to `634` vs. Java's `636` for this fixture)
    — see "Txid delta vs. Java" below; this is intentional, not a bug.
 3. **Storage isolation smoke test:** running with `--output` + `--force`
    leaves the original storage's `current/` file listing and sizes
@@ -92,8 +95,8 @@ What it asserts:
 Manual reproduction of the path/kind comparison:
 
 ```bash
-hdfs oiv -i <rust_output>/current/fsimage_0000000000000060949 -o /tmp/rust.tsv -p Delimited
-hdfs oiv -i .../namenode/result/current/fsimage_0000000000000060951         -o /tmp/java.tsv -p Delimited
+hdfs oiv -i <rust_output>/current/fsimage_0000000000000000634 -o /tmp/rust.tsv -p Delimited
+hdfs oiv -i .../namenode/result/current/fsimage_0000000000000000636         -o /tmp/java.tsv -p Delimited
 diff <(cut -f1 /tmp/rust.tsv | sort) <(cut -f1 /tmp/java.tsv | sort)   # paths
 ```
 
