@@ -23,6 +23,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::error::MergeError;
+use crate::extras::Extras;
 use crate::namespace::Namespace;
 use crate::storage::EditSegment;
 
@@ -30,7 +31,11 @@ use format::Reader;
 
 /// Replay every op in a single edit log segment file into `ns`, advancing
 /// `ns.txid` to the txid of the last applied op.
-pub fn replay_segment(ns: &mut Namespace, path: &Path) -> Result<(), MergeError> {
+pub fn replay_segment(
+    ns: &mut Namespace,
+    extras: &mut Extras,
+    path: &Path,
+) -> Result<(), MergeError> {
     let bytes = fs::read(path)?;
     let mut r = Reader::new(&bytes);
 
@@ -61,7 +66,7 @@ pub fn replay_segment(ns: &mut Namespace, path: &Path) -> Result<(), MergeError>
         let body_len = (length - 12) as usize;
         let txid = r.read_u64()?;
         let body = r.read_bytes(body_len)?;
-        opcodes::apply(ns, opcode, txid, body)?;
+        opcodes::apply(ns, extras, opcode, txid, body)?;
         let _checksum = r.read_i32()?;
         ns.txid = txid;
     }
@@ -70,11 +75,15 @@ pub fn replay_segment(ns: &mut Namespace, path: &Path) -> Result<(), MergeError>
 }
 
 /// Replay a set of edit log segments into `ns`, in ascending `start_txid` order.
-pub fn replay_all(ns: &mut Namespace, segs: &[EditSegment]) -> Result<(), MergeError> {
+pub fn replay_all(
+    ns: &mut Namespace,
+    extras: &mut Extras,
+    segs: &[EditSegment],
+) -> Result<(), MergeError> {
     let mut ordered: Vec<&EditSegment> = segs.iter().collect();
     ordered.sort_by_key(|s| s.start_txid);
     for seg in ordered {
-        replay_segment(ns, &seg.path)?;
+        replay_segment(ns, extras, &seg.path)?;
     }
     Ok(())
 }

@@ -219,6 +219,12 @@ enum RawKind {
         mtime: u64,
         permission: u16,
     },
+    Symlink {
+        target: String,
+        mtime: u64,
+        atime: u64,
+        permission: u16,
+    },
 }
 
 /// Decode the mode bits out of the packed permission long. Per
@@ -258,9 +264,16 @@ fn parse_inode(inode: &pb::i_node_section::INode) -> Option<RawINode> {
                 permission: permission_mode(d.permission.unwrap_or(0)),
             }
         }
-        // Symlinks have no equivalent in `namespace::INode` yet; skip them
-        // for this MVP loader (they simply won't appear in the tree).
-        Ok(pb::i_node_section::i_node::Type::Symlink) | Err(_) => return None,
+        Ok(pb::i_node_section::i_node::Type::Symlink) => {
+            let s = inode.symlink.as_ref()?;
+            RawKind::Symlink {
+                target: String::from_utf8_lossy(s.target.as_deref().unwrap_or(&[])).into_owned(),
+                mtime: s.modification_time.unwrap_or(0),
+                atime: s.access_time.unwrap_or(0),
+                permission: permission_mode(s.permission.unwrap_or(0)),
+            }
+        }
+        Err(_) => return None,
     };
     Some(RawINode {
         id: inode.id,
@@ -325,6 +338,18 @@ fn build_inodes(
                 permission: *permission,
                 replication: *replication,
                 under_construction: *under_construction,
+            },
+            RawKind::Symlink {
+                target,
+                mtime,
+                atime,
+                permission,
+            } => INode::Symlink {
+                name: r.name.clone(),
+                target: target.clone(),
+                mtime: *mtime,
+                atime: *atime,
+                permission: *permission,
             },
         };
         inodes.insert(INodeId(*id), node);

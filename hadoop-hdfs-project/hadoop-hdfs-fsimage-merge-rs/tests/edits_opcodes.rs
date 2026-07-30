@@ -19,7 +19,8 @@ fn replay_edits_from_env_if_set() {
     let mut ns = Namespace::empty();
     // Best-effort seed so OP_DELETE of a common stress path can apply.
     let _ = ns.mkdir("/stress-editlog", 0o755, 1);
-    edits::replay_segment(&mut ns, &path).unwrap();
+    let mut extras = fsimage_merge::extras::Extras::default();
+    edits::replay_segment(&mut ns, &mut extras, &path).unwrap();
     assert!(ns.txid > 0);
 }
 
@@ -39,7 +40,8 @@ fn unknown_opcode_hard_fails() {
     std::fs::write(&path, &bytes).unwrap();
 
     let mut ns = Namespace::empty();
-    let err = edits::replay_segment(&mut ns, &path).unwrap_err();
+    let mut extras = fsimage_merge::extras::Extras::default();
+    let err = edits::replay_segment(&mut ns, &mut extras, &path).unwrap_err();
     match err {
         MergeError::UnsupportedOpcode { opcode, txid } => {
             assert_eq!(opcode, 0x7F);

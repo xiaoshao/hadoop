@@ -9,6 +9,8 @@ Refresh from an HDFS tree when the on-disk image format changes (check
 
 ```bash
 cp ../hadoop-hdfs/src/main/proto/fsimage.proto proto/
+cp ../hadoop-hdfs/src/main/proto/{fsimage,editlog}.proto proto/
 cp ../hadoop-hdfs-client/src/main/proto/{hdfs,acl,xattr}.proto proto/
+
 cp ../../hadoop-common-project/hadoop-common/src/main/proto/Security.proto proto/
 ```

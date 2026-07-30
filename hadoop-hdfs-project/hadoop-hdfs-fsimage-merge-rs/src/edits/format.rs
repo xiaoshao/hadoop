@@ -166,6 +166,173 @@ impl<'a> Reader<'a> {
         }
         Ok(blocks)
     }
+
+    /// `BooleanWritable` / `FSImageSerialization.readBoolean`: single byte 0/1.
+    pub fn read_boolean(&mut self) -> Result<bool, MergeError> {
+        Ok(self.read_u8()? != 0)
+    }
+
+    /// `BytesWritable.readFields`: i32 size + that many bytes.
+    pub fn read_bytes_writable(&mut self) -> Result<Vec<u8>, MergeError> {
+        let size = self.read_i32()?;
+        if size < 0 {
+            return Err(MergeError::Other(anyhow!("negative BytesWritable size {size}")));
+        }
+        Ok(self.take(size as usize)?.to_vec())
+    }
+
+    /// `ArrayWritable(DeprecatedUTF8)` / ConcatDelete src list after srcSize.
+    pub fn read_hadoop_string_array(&mut self, count: i32) -> Result<Vec<String>, MergeError> {
+        if count < 0 {
+            return Err(MergeError::Other(anyhow!("negative string array length {count}")));
+        }
+        let mut out = Vec::with_capacity(count as usize);
+        for _ in 0..count {
+            out.push(self.read_hadoop_string()?);
+        }
+        Ok(out)
+    }
+
+    /// Length-delimited protobuf message (prost).
+    pub fn read_delimited_proto<M: prost::Message + Default>(&mut self) -> Result<M, MergeError> {
+        let mut buf = &self.data[self.pos..];
+        let before = buf.len();
+        let msg = M::decode_length_delimited(&mut buf).map_err(|e| {
+            MergeError::Other(anyhow!("failed to decode length-delimited protobuf: {e}"))
+        })?;
+        self.pos += before - buf.len();
+        Ok(msg)
+    }
+
+    /// `DelegationTokenIdentifier.readFields`.
+    pub fn read_delegation_token_id(
+        &mut self,
+    ) -> Result<crate::extras::DelegationTokenId, MergeError> {
+        let version = self.read_u8()?;
+        if version != 0 {
+            return Err(MergeError::Other(anyhow!(
+                "unsupported DelegationTokenIdentifier version {version}"
+            )));
+        }
+        Ok(crate::extras::DelegationTokenId {
+            owner: self.read_text_string()?,
+            renewer: self.read_text_string()?,
+            real_user: self.read_text_string()?,
+            issue_date: self.read_vlong()?,
+            max_date: self.read_vlong()?,
+            sequence_number: self.read_vint()?,
+            master_key_id: self.read_vint()?,
+        })
+    }
+
+    /// `CacheDirectiveInfo.read` (edit log form).
+    pub fn read_cache_directive_info(
+        &mut self,
+    ) -> Result<crate::extras::CacheDirectiveInfo, MergeError> {
+        let id = self.read_i64()?;
+        let flags = self.read_i32()?;
+        let path = if flags & 0x1 != 0 {
+            Some(self.read_hadoop_string()?)
+        } else {
+            None
+        };
+        let replication = if flags & 0x2 != 0 {
+            Some(self.read_u16()? as i16)
+        } else {
+            None
+        };
+        let pool = if flags & 0x4 != 0 {
+            Some(self.read_hadoop_string()?)
+        } else {
+            None
+        };
+        let expiration_ms = if flags & 0x8 != 0 {
+            Some(self.read_i64()?)
+        } else {
+            None
+        };
+        Ok(crate::extras::CacheDirectiveInfo {
+            id: Some(id),
+            path,
+            replication,
+            pool,
+            expiration_ms,
+        })
+    }
+
+    /// `CachePoolInfo.read` (edit log form).
+    pub fn read_cache_pool_info(&mut self) -> Result<crate::extras::CachePoolInfo, MergeError> {
+        let pool_name = self.read_hadoop_string()?;
+        let flags = self.read_i32()?;
+        let owner = if flags & 0x1 != 0 {
+            Some(self.read_hadoop_string()?)
+        } else {
+            None
+        };
+        let group = if flags & 0x2 != 0 {
+            Some(self.read_hadoop_string()?)
+        } else {
+            None
+        };
+        let mode = if flags & 0x4 != 0 {
+            Some(self.read_u16()?)
+        } else {
+            None
+        };
+        let limit = if flags & 0x8 != 0 {
+            Some(self.read_i64()?)
+        } else {
+            None
+        };
+        let max_relative_expiry = if flags & 0x10 != 0 {
+            Some(self.read_i64()?)
+        } else {
+            None
+        };
+        let default_replication = if flags & 0x20 != 0 {
+            Some(self.read_u16()? as i16)
+        } else {
+            None
+        };
+        Ok(crate::extras::CachePoolInfo {
+            pool_name,
+            owner,
+            group,
+            mode,
+            limit,
+            max_relative_expiry,
+            default_replication,
+        })
+    }
+
+    /// `FSImageSerialization.readErasureCodingPolicy`.
+    pub fn read_erasure_coding_policy(
+        &mut self,
+    ) -> Result<crate::extras::ErasureCodingPolicy, MergeError> {
+        let codec = self.read_hadoop_string()?;
+        let data_units = self.read_i32()?;
+        let parity_units = self.read_i32()?;
+        let cell_size = self.read_i32()?;
+        let n_extra = self.read_i32()?;
+        if n_extra < 0 {
+            return Err(MergeError::Other(anyhow!(
+                "negative EC extra options count {n_extra}"
+            )));
+        }
+        let mut extra_options = std::collections::HashMap::new();
+        for _ in 0..n_extra {
+            let k = self.read_hadoop_string()?;
+            let v = self.read_hadoop_string()?;
+            extra_options.insert(k, v);
+        }
+        Ok(crate::extras::ErasureCodingPolicy {
+            codec,
+            data_units,
+            parity_units,
+            cell_size,
+            extra_options,
+        })
+    }
 }
 
 #[derive(Debug, Clone)]

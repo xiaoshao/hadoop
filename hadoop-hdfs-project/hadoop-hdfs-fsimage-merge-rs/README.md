@@ -70,31 +70,35 @@ Optional single-file hooks:
 
 Unset → tests print `skip:` and pass.
 
-## Format / opcode support (MVP)
+## Format / opcode support (Phase A)
 
 `layoutVersion = -66`, uncompressed fsimage only (set `FileSummary.codec` → error).
 
 **FsImage sections:** `FileSummary`, `NS_INFO`, `INodeSection`,
-`INodeDirectorySection`; minimal `STRING_TABLE` stub on save. Other sections
-omitted (loaders skip absent sections).
+`INodeDirectorySection`; minimal `STRING_TABLE` stub on save. Symlinks are
+modeled (`INode::Symlink`). Other standalone sections (SECRET_MANAGER,
+snapshot, cache, EC) are still omitted from writeback (Phase C).
 
-**Edit log opcodes** (any other → hard fail with txid + opcode):
+**Edit log opcodes 0–52** are field-decoded (Hadoop 3.3.1). Opcode `>52`
+except `0xFF` (`OP_INVALID`) hard-fails.
 
-| Opcode | Value | Role |
-|--------|-------|------|
-| `OP_ADD` | 0 | Create file |
-| `OP_RENAME_OLD` | 1 | Rename |
-| `OP_DELETE` | 2 | Delete |
-| `OP_MKDIR` | 3 | Create directory |
-| `OP_CLOSE` | 9 | Finalize file |
-| `OP_END_LOG_SEGMENT` | 23 | Segment boundary |
-| `OP_START_LOG_SEGMENT` | 24 | Segment boundary |
-| `OP_SET_GENSTAMP_V2` | 31 | Generation-stamp counter |
-| `OP_ALLOCATE_BLOCK_ID` | 32 | Last-block-id counter |
-| `OP_ADD_BLOCK` | 33 | Append block under construction |
+| Class | Opcodes | Behavior |
+|-------|---------|----------|
+| Path / inode | 0–4, 7–10, 13–17, 22, 25, 31–33, 45–48 | Applied to `Namespace` |
+| Segment markers | 23–24 | No-op |
+| Obsolete | 5, 6, 11, 12 | Decoded/skipped safely |
+| Security | 18–21 | Decoded into `Extras` (tokens + master keys) |
+| Snapshots | 26–30 | Decoded into `Extras.snapshots` |
+| Cache | 34–39 | Decoded into `Extras.cache_ops` |
+| ACL / xattr | 40, 43–44 | Decoded into `Extras` (protobuf delimited) |
+| Rolling upgrade | 41–42 | Decoded into `Extras` flags |
+| EC policies | 49–52 | Decoded into `Extras.ec_policies` |
 
-## Non-goals
+Owner/group, quotas, storage policy, and leases use path side tables until
+STRING_TABLE / section writeback in later phases.
 
-Full NameNode semantics (HA, JournalNodes, snapshots, EC, encryption zones,
-full quotas, cache directives), byte-exact parity with a live NameNode
-`saveNamespace`, and every edit opcode.
+## Non-goals (still)
+
+Full NameNode semantics (HA, JournalNodes), byte-exact parity with live
+`saveNamespace`, and fsimage section writeback for SECRET_MANAGER / snapshot /
+cache / EC (Phase B/C/D).

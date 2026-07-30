@@ -11,15 +11,17 @@ fn main() {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let proto_dir = manifest_dir.join("proto");
     let fsimage_proto = proto_dir.join("fsimage.proto");
+    let editlog_proto = proto_dir.join("editlog.proto");
 
     prost_build::Config::new()
-        .compile_protos(&[&fsimage_proto], &[&proto_dir])
+        .compile_protos(&[&fsimage_proto, &editlog_proto], &[&proto_dir])
         .expect(
-            "failed to compile fsimage.proto; is `protoc` on PATH? (brew install protobuf)",
+            "failed to compile fsimage/editlog protos; is `protoc` on PATH? (brew install protobuf)",
         );
 
     for name in [
         "fsimage.proto",
+        "editlog.proto",
         "hdfs.proto",
         "acl.proto",
         "xattr.proto",
