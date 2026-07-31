@@ -19,6 +19,7 @@ package org.apache.hadoop.hdfs.server.namenode;
 
 import java.io.File;
 import java.io.PrintStream;
+import java.util.List;
 
 import org.apache.commons.io.FileUtils;
 import org.apache.hadoop.conf.Configuration;
@@ -29,21 +30,22 @@ import org.apache.hadoop.hdfs.HAUtil;
 import org.apache.hadoop.hdfs.HdfsConfiguration;
 import org.apache.hadoop.hdfs.server.common.HdfsServerConstants.NamenodeRole;
 import org.apache.hadoop.hdfs.server.common.HdfsServerConstants.StartupOption;
+import org.apache.hadoop.hdfs.server.namenode.FileJournalManager.EditLogFile;
 import org.apache.hadoop.security.UserGroupInformation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Offline tool: load latest fsimage plus all finalized edits (and in-progress
- * segment if present) from a NameNode storage directory, then write a new
- * checkpoint via {@link FSImage#saveNamespace(FSNamesystem)}.
+ * Offline tool: load latest fsimage plus pending edit segments from a NameNode
+ * storage directory, then write a new checkpoint via a non-writable
+ * {@link FSImage#saveNamespace(FSNamesystem)} path (no {@code edits_inprogress_*}
+ * created by the save).
  * <p>
  * Must be run while NameNode (and journal nodes if any) are <b>not</b> writing
  * the same storage. Prefer a copy of the {@code current} parent directory.
  * <p>
- * Kept in package {@code org.apache.hadoop.hdfs.server.namenode} (in this
- * helper artifact) so it can invoke package-private
- * {@link FSNamesystem#loadFromDisk(Configuration)}.
+ * Kept in package {@code org.apache.hadoop.hdfs.server.namenode} so it can use
+ * package-private NameNode APIs.
  */
 public final class FsImageMergeTool {
 
@@ -147,17 +149,23 @@ public final class FsImageMergeTool {
     UserGroupInformation.setConfiguration(conf);
     NameNode.initMetrics(conf, NamenodeRole.NAMENODE);
 
-    FSNamesystem fsn = null;
-    try {
-      fsn = FSNamesystem.loadFromDisk(conf);
-      fsn.getFSImage().saveNamespace(fsn);
-      LOG.info("Checkpoint complete. Latest txid after save: {}",
-          fsn.getFSImage().getCorrectLastAppliedOrWrittenTxId());
-    } finally {
-      if (fsn != null) {
-        fsn.close();
-      }
+    File current = new File(workDir, "current");
+    long baseTxId = EditSegmentBatcher.latestImageTxId(current);
+    List<EditLogFile> pending = EditSegmentBatcher.listPending(current, baseTxId);
+    final List<EditLogFile> batch;
+    if (maxSegments == null) {
+      batch = pending;
+    } else {
+      batch = EditSegmentBatcher.takeBatch(pending, maxSegments);
+      // Task 3: one round only when --max-segments is set; full loop is Task 4.
+      LOG.info(
+          "Single round with --max-segments {} ({} of {} pending); "
+              + "multi-round loop is Task 4",
+          maxSegments, batch.size(), pending.size());
     }
+
+    long txid = FsImageMergeEngine.mergeRound(workDir, batch);
+    LOG.info("Checkpoint complete. Latest txid after save: {}", txid);
     System.out.println("FsImage merge finished successfully for: " + workDir);
   }
 

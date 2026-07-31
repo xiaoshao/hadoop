@@ -51,4 +51,14 @@ public class TestEditSegmentBatcher {
       // ok
     }
   }
+
+  @Test
+  public void latestImageTxIdTakesMaxIncludingRollback() throws Exception {
+    File cur = tmp.newFolder("current");
+    touch(cur, "fsimage_0000000000000000000");
+    touch(cur, "fsimage_0000000000000000100.md5"); // must not match
+    touch(cur, "fsimage_0000000000000000050");
+    touch(cur, "fsimage_rollback_0000000000000000075");
+    assertEquals(75L, EditSegmentBatcher.latestImageTxId(cur));
+  }
 }

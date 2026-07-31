@@ -5,10 +5,43 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.apache.hadoop.hdfs.server.namenode.FileJournalManager.EditLogFile;
 
 final class EditSegmentBatcher {
+  private static final Pattern IMAGE_TXID =
+      Pattern.compile("fsimage_(\\d+)");
+  private static final Pattern IMAGE_ROLLBACK_TXID =
+      Pattern.compile("fsimage_rollback_(\\d+)");
+
   private EditSegmentBatcher() {}
+
+  /**
+   * Highest checkpoint txid among {@code fsimage_*} / {@code fsimage_rollback_*}
+   * in {@code currentDir} (same naming idea as the NN storage inspector).
+   */
+  static long latestImageTxId(File currentDir) throws IOException {
+    File[] files = currentDir.listFiles();
+    if (files == null) {
+      throw new IOException("Cannot list " + currentDir);
+    }
+    long max = -1L;
+    for (File f : files) {
+      String name = f.getName();
+      Matcher m = IMAGE_TXID.matcher(name);
+      if (!m.matches()) {
+        m = IMAGE_ROLLBACK_TXID.matcher(name);
+      }
+      if (m.matches()) {
+        max = Math.max(max, Long.parseLong(m.group(1)));
+      }
+    }
+    if (max < 0) {
+      throw new IOException("No fsimage_* found in " + currentDir);
+    }
+    return max;
+  }
 
   static List<EditLogFile> listPending(File currentDir, long baseTxId)
       throws IOException {
