@@ -172,6 +172,7 @@ public final class FsImageMergeTool {
             "Merge round " + round + " did not advance checkpoint txid"
                 + " (still " + newTxId + " after base " + baseTxId + ")");
       }
+      LOG.info("Merge round {} checkpoint txid {}", round, newTxId);
       lastTxId = newTxId;
     }
     LOG.info("Checkpoint complete. Latest txid after save: {}", lastTxId);
