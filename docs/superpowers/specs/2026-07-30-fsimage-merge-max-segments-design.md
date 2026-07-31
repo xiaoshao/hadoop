@@ -1,7 +1,7 @@
 # FsImage Merge Java — `--max-segments` Staged Checkpoint (Design)
 
 **Date:** 2026-07-30  
-**Status:** Approved for planning  
+**Status:** Implemented  
 **Scope:** Java `FsImageMergeTool` only (`hadoop-hdfs-fsimage-merge`)  
 **Related:** `docs/superpowers/specs/2026-07-30-fsimage-merge-3.3.1-port-design.md`
 

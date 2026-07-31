@@ -24,6 +24,14 @@ Optional --max-segments N: checkpoint after replaying at most N edit segment
 files, then repeat until done (N >= 1). Omit to replay all remaining segments
 in one round.
 
+Examples:
+
+  # Checkpoint every edit segment file (slow but resumable)
+  hdfs-merge-fsimage --storage /path/to/nn --output /path/to/out --max-segments 1
+
+  # Checkpoint every 1000 segment files
+  hdfs-merge-fsimage --storage /path/to/nn --max-segments 1000
+
 Maven (JDK 8, Hadoop 3.3.1):
 
   export JAVA_HOME=$(/usr/libexec/java_home -v 1.8)
