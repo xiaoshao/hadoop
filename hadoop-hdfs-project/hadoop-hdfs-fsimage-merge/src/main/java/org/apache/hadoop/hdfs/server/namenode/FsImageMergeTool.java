@@ -150,22 +150,31 @@ public final class FsImageMergeTool {
     NameNode.initMetrics(conf, NamenodeRole.NAMENODE);
 
     File current = new File(workDir, "current");
-    long baseTxId = EditSegmentBatcher.latestImageTxId(current);
-    List<EditLogFile> pending = EditSegmentBatcher.listPending(current, baseTxId);
-    final List<EditLogFile> batch;
-    if (maxSegments == null) {
-      batch = pending;
-    } else {
-      batch = EditSegmentBatcher.takeBatch(pending, maxSegments);
-      // Task 3: one round only when --max-segments is set; full loop is Task 4.
-      LOG.info(
-          "Single round with --max-segments {} ({} of {} pending); "
-              + "multi-round loop is Task 4",
-          maxSegments, batch.size(), pending.size());
+    int round = 0;
+    long lastTxId = -1L;
+    while (true) {
+      long baseTxId = EditSegmentBatcher.latestImageTxId(current);
+      List<EditLogFile> pending = EditSegmentBatcher.listPending(current, baseTxId);
+      if (pending.isEmpty()) {
+        LOG.info("No pending edit segments after txid {}; done after {} round(s)",
+            baseTxId, round);
+        lastTxId = baseTxId;
+        break;
+      }
+      int limit = (maxSegments == null) ? pending.size() : maxSegments;
+      List<EditLogFile> batch = EditSegmentBatcher.takeBatch(pending, limit);
+      round++;
+      LOG.info("Merge round {}: applying {} of {} pending segment(s) after txid {}",
+          round, batch.size(), pending.size(), baseTxId);
+      long newTxId = FsImageMergeEngine.mergeRound(workDir, batch);
+      if (newTxId <= baseTxId) {
+        throw new IllegalStateException(
+            "Merge round " + round + " did not advance checkpoint txid"
+                + " (still " + newTxId + " after base " + baseTxId + ")");
+      }
+      lastTxId = newTxId;
     }
-
-    long txid = FsImageMergeEngine.mergeRound(workDir, batch);
-    LOG.info("Checkpoint complete. Latest txid after save: {}", txid);
+    LOG.info("Checkpoint complete. Latest txid after save: {}", lastTxId);
     System.out.println("FsImage merge finished successfully for: " + workDir);
   }
 

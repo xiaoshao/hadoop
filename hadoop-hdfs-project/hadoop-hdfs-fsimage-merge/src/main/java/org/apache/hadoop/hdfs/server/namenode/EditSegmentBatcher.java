@@ -49,14 +49,27 @@ final class EditSegmentBatcher {
     Collections.sort(all, EditLogFile.COMPARE_BY_START_TXID);
     List<EditLogFile> pending = new ArrayList<>();
     for (EditLogFile elf : all) {
-      if (elf.getLastTxId() != org.apache.hadoop.hdfs.server.common
+      if (elf.isInProgress()) {
+        // Resolve lastTxId so a fully-applied trailing in-progress is not
+        // treated as pending forever (would infinite-loop multi-round merge).
+        try {
+          elf.scanLog(Long.MAX_VALUE, true);
+        } catch (IOException e) {
+          throw new IOException(
+              "Failed to scan in-progress edit segment " + elf.getFile(), e);
+        }
+      }
+      long last = elf.getLastTxId();
+      if (last != org.apache.hadoop.hdfs.server.common
               .HdfsServerConstants.INVALID_TXID
-          && elf.getLastTxId() <= baseTxId) {
+          && last <= baseTxId) {
         continue; // fully covered by image
       }
       if (elf.getFirstTxId() > baseTxId
-          || (elf.getFirstTxId() <= baseTxId + 1
-              && (elf.isInProgress() || elf.getLastTxId() > baseTxId))) {
+          || (elf.getFirstTxId() <= baseTxId + 1 && last > baseTxId)
+          || (elf.getFirstTxId() == baseTxId + 1
+              && last == org.apache.hadoop.hdfs.server.common
+                  .HdfsServerConstants.INVALID_TXID)) {
         pending.add(elf);
       }
     }
