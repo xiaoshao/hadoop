@@ -60,6 +60,7 @@ public final class FsImageMergeTool {
     File storageRoot = null;
     File outputRoot = null;
     boolean force = false;
+    Integer maxSegments = null;
     for (int i = 0; i < args.length; i++) {
       String a = args[i];
       if ("--storage".equals(a) && i + 1 < args.length) {
@@ -68,6 +69,14 @@ public final class FsImageMergeTool {
         outputRoot = new File(args[++i]).getAbsoluteFile();
       } else if ("--force".equals(a)) {
         force = true;
+      } else if ("--max-segments".equals(a) && i + 1 < args.length) {
+        try {
+          maxSegments = parseMaxSegments(args[++i]);
+        } catch (IllegalArgumentException ex) {
+          System.err.println(ex.getMessage());
+          printUsage(System.err);
+          System.exit(1);
+        }
       } else {
         System.err.println("Unknown or incomplete option: " + a);
         printUsage(System.err);
@@ -104,6 +113,26 @@ public final class FsImageMergeTool {
       workDir = outputRoot;
     }
 
+    runMerge(workDir, maxSegments);
+  }
+
+  /** @return null if flag absent; otherwise N >= 1 */
+  static Integer parseMaxSegments(String raw) {
+    final int n;
+    try {
+      n = Integer.parseInt(raw);
+    } catch (NumberFormatException e) {
+      throw new IllegalArgumentException(
+          "--max-segments requires an integer >= 1, got: " + raw);
+    }
+    if (n < 1) {
+      throw new IllegalArgumentException(
+          "--max-segments requires an integer >= 1, got: " + raw);
+    }
+    return n;
+  }
+
+  private static void runMerge(File workDir, Integer maxSegments) throws Exception {
     String nameDirUri = workDir.toURI().toString();
     LOG.info("Merging metadata under name dir {}", nameDirUri);
 
@@ -182,12 +211,15 @@ public final class FsImageMergeTool {
     out.println("Usage (class is in hadoop-hdfs-fsimage-merge.jar; prepend to HADOOP_CLASSPATH):");
     out.println("  hadoop org.apache.hadoop.hdfs.server.namenode.FsImageMergeTool \\");
     out.println("    --storage <namenode_storage_root> [--output <dir>] [--force]");
+    out.println("    [--max-segments N]");
     out.println();
     out.println("  --storage   NameNode dir on disk (contains \"current\"), or the");
     out.println("              \"current\" directory itself — use '.' if cwd is .../current.");
     out.println("  --output    Optional: copy storage here first, then merge in the copy");
     out.println("              (recommended to keep the original untouched).");
     out.println("  --force     With --output: delete existing output directory first.");
+    out.println("  --max-segments N   Optional: checkpoint after replaying at most N edit");
+    out.println("                     segment files, then repeat until done (N >= 1).");
     out.println();
     out.println("Example:");
     out.println("  export HADOOP_CLASSPATH=/path/to/hadoop-hdfs-fsimage-merge-*.jar");

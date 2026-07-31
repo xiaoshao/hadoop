@@ -20,6 +20,10 @@ or, from inside the .../namenode/current directory:
 
 See --help on the tool for options. NameNode must not be writing the storage.
 
+Optional --max-segments N: checkpoint after replaying at most N edit segment
+files, then repeat until done (N >= 1). Omit to replay all remaining segments
+in one round.
+
 Maven (JDK 8, Hadoop 3.3.1):
 
   export JAVA_HOME=$(/usr/libexec/java_home -v 1.8)
