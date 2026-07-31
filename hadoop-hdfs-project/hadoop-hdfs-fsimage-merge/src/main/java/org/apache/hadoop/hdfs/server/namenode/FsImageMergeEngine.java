@@ -75,8 +75,6 @@ final class FsImageMergeEngine {
     FSNamesystem fsn = new FSNamesystem(conf, fsImage, false);
     try {
       loadLatestImageOnly(fsImage, fsn);
-      fsn.getFSDirectory().createReservedStatuses(fsn.getCTime());
-      fsn.imageLoadComplete();
 
       // Journal managers for purge/save; do NOT recoverUnclosedStreams (would
       // rename edits_inprogress_*) and do NOT openEditLogForWrite.
@@ -106,7 +104,11 @@ final class FsImageMergeEngine {
 
       LOG.info("Applying {} edit stream(s) after image txid {}",
           streams.size(), imageTxId);
+      // Keep imageLoaded=false through edit replay (NN startup semantics for
+      // quota / path-limit checks). Mark complete only after edits.
       fsImage.loadEdits(streams, fsn);
+      fsn.getFSDirectory().createReservedStatuses(fsn.getCTime());
+      fsn.imageLoadComplete();
       fsImage.getEditLog().setNextTxId(fsImage.getLastAppliedTxId() + 1);
 
       if (fsImage.getEditLog().isSegmentOpen()) {
