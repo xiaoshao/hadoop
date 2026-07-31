@@ -258,25 +258,6 @@ fn build_pb_inode(id: u64, inode: &INode) -> pb::i_node_section::INode {
                 symlink: None,
             }
         }
-        INode::Symlink {
-            name,
-            target,
-            mtime,
-            atime,
-            permission,
-        } => pb::i_node_section::INode {
-            r#type: pb::i_node_section::i_node::Type::Symlink as i32,
-            id,
-            name: Some(name.as_bytes().to_vec()),
-            file: None,
-            directory: None,
-            symlink: Some(pb::i_node_section::INodeSymlink {
-                modification_time: Some(*mtime),
-                access_time: Some(*atime),
-                permission: Some(*permission as u64),
-                target: Some(target.as_bytes().to_vec()),
-            }),
-        },
     }
 }
 

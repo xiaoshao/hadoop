@@ -10,7 +10,6 @@ pub struct INodeId(pub u64);
 pub enum NodeKind {
     Directory,
     File,
-    Symlink,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,13 +35,6 @@ pub enum INode {
         permission: u16,
         replication: u16,
         under_construction: bool,
-    },
-    Symlink {
-        name: String,
-        target: String,
-        mtime: u64,
-        atime: u64,
-        permission: u16,
     },
 }
 
@@ -70,16 +62,6 @@ pub struct Namespace {
     pub genstamp_v2: u64,
     pub last_block_id: u64,
     pub txid: u64,
-    /// path → (user, group); Phase A side table (not yet in fsimage STRING_TABLE).
-    pub owners: HashMap<String, (Option<String>, Option<String>)>,
-    /// path → (ns_quota, ds_quota); -1 = reset / unset sentinel used by HDFS.
-    pub quotas: HashMap<String, (i64, i64)>,
-    /// path → storage-type ordinal → ds_quota.
-    pub type_quotas: HashMap<String, HashMap<i32, i64>>,
-    /// path → storage policy id.
-    pub storage_policies: HashMap<String, u8>,
-    /// path → current lease holder.
-    pub leases: HashMap<String, String>,
 }
 
 impl Namespace {
@@ -102,11 +84,6 @@ impl Namespace {
             genstamp_v2: 0,
             last_block_id: 0,
             txid: 0,
-            owners: HashMap::new(),
-            quotas: HashMap::new(),
-            type_quotas: HashMap::new(),
-            storage_policies: HashMap::new(),
-            leases: HashMap::new(),
         }
     }
 
@@ -129,11 +106,6 @@ impl Namespace {
             genstamp_v2,
             last_block_id,
             txid,
-            owners: HashMap::new(),
-            quotas: HashMap::new(),
-            type_quotas: HashMap::new(),
-            storage_policies: HashMap::new(),
-            leases: HashMap::new(),
         }
     }
 
@@ -204,9 +176,7 @@ impl Namespace {
                 }
                 Ok(())
             }
-            INode::Directory { .. } | INode::Symlink { .. } => {
-                Err(NamespaceError::NotFile(path.to_string()))
-            }
+            INode::Directory { .. } => Err(NamespaceError::NotFile(path.to_string())),
         }
     }
 
@@ -223,296 +193,8 @@ impl Namespace {
                 *under_construction = false;
                 Ok(())
             }
-            INode::Directory { .. } | INode::Symlink { .. } => {
-                Err(NamespaceError::NotFile(path.to_string()))
-            }
+            INode::Directory { .. } => Err(NamespaceError::NotFile(path.to_string())),
         }
-    }
-
-    pub fn set_replication(&mut self, path: &str, replication: u16) -> Result<()> {
-        let id = self.resolve(path)?;
-        match self.inodes.get_mut(&id) {
-            Some(INode::File { replication: r, .. }) => {
-                *r = replication;
-                Ok(())
-            }
-            Some(INode::Directory { .. } | INode::Symlink { .. }) => {
-                Err(NamespaceError::NotFile(path.to_string()))
-            }
-            None => Err(NamespaceError::NotFound(path.to_string())),
-        }
-    }
-
-    pub fn set_permission(&mut self, path: &str, permission: u16) -> Result<()> {
-        let id = self.resolve(path)?;
-        match self.inodes.get_mut(&id) {
-            Some(
-                INode::File { permission: p, .. }
-                | INode::Directory { permission: p, .. }
-                | INode::Symlink { permission: p, .. },
-            ) => {
-                *p = permission;
-                Ok(())
-            }
-            None => Err(NamespaceError::NotFound(path.to_string())),
-        }
-    }
-
-    /// Owner/group stored on the side until Phase B string-table writeback.
-    pub fn set_owner(
-        &mut self,
-        path: &str,
-        user: Option<String>,
-        group: Option<String>,
-    ) -> Result<()> {
-        let _id = self.resolve(path)?;
-        self.owners.insert(path.to_string(), (user, group));
-        Ok(())
-    }
-
-    pub fn set_times(&mut self, path: &str, mtime: u64, atime: u64) -> Result<()> {
-        let id = self.resolve(path)?;
-        match self.inodes.get_mut(&id) {
-            Some(INode::File {
-                mtime: m,
-                atime: a,
-                ..
-            }) => {
-                *m = mtime;
-                *a = atime;
-                Ok(())
-            }
-            Some(INode::Directory { mtime: m, .. }) => {
-                *m = mtime;
-                Ok(())
-            }
-            Some(INode::Symlink {
-                mtime: m,
-                atime: a,
-                ..
-            }) => {
-                *m = mtime;
-                *a = atime;
-                Ok(())
-            }
-            None => Err(NamespaceError::NotFound(path.to_string())),
-        }
-    }
-
-    pub fn set_quota(&mut self, path: &str, ns_quota: i64, ds_quota: i64) -> Result<()> {
-        let _id = self.resolve(path)?;
-        self.quotas.insert(path.to_string(), (ns_quota, ds_quota));
-        Ok(())
-    }
-
-    pub fn set_quota_by_storage_type(
-        &mut self,
-        path: &str,
-        storage_type: i32,
-        ds_quota: i64,
-    ) -> Result<()> {
-        let _id = self.resolve(path)?;
-        self.type_quotas
-            .entry(path.to_string())
-            .or_default()
-            .insert(storage_type, ds_quota);
-        Ok(())
-    }
-
-    pub fn set_storage_policy(&mut self, path: &str, policy_id: u8) -> Result<()> {
-        let _id = self.resolve(path)?;
-        self.storage_policies.insert(path.to_string(), policy_id);
-        Ok(())
-    }
-
-    pub fn reassign_lease(
-        &mut self,
-        path: &str,
-        _old_holder: &str,
-        new_holder: &str,
-    ) -> Result<()> {
-        let id = self.resolve(path)?;
-        match self.inodes.get_mut(&id) {
-            Some(INode::File {
-                under_construction, ..
-            }) => {
-                *under_construction = true;
-                self.leases.insert(path.to_string(), new_holder.to_string());
-                Ok(())
-            }
-            Some(INode::Directory { .. } | INode::Symlink { .. }) => {
-                Err(NamespaceError::NotFile(path.to_string()))
-            }
-            None => Err(NamespaceError::NotFound(path.to_string())),
-        }
-    }
-
-    pub fn replace_blocks(&mut self, path: &str, blocks: Vec<Block>) -> Result<()> {
-        let id = self.resolve(path)?;
-        match self.inodes.get_mut(&id) {
-            Some(INode::File {
-                blocks: b,
-                under_construction,
-                ..
-            }) => {
-                *b = blocks;
-                *under_construction = true;
-                Ok(())
-            }
-            Some(INode::Directory { .. } | INode::Symlink { .. }) => {
-                Err(NamespaceError::NotFile(path.to_string()))
-            }
-            None => Err(NamespaceError::NotFound(path.to_string())),
-        }
-    }
-
-    pub fn append_file(&mut self, path: &str) -> Result<()> {
-        let id = self.resolve(path)?;
-        match self.inodes.get_mut(&id) {
-            Some(INode::File {
-                under_construction, ..
-            }) => {
-                *under_construction = true;
-                Ok(())
-            }
-            Some(INode::Directory { .. } | INode::Symlink { .. }) => {
-                Err(NamespaceError::NotFile(path.to_string()))
-            }
-            None => Err(NamespaceError::NotFound(path.to_string())),
-        }
-    }
-
-    pub fn truncate_file(
-        &mut self,
-        path: &str,
-        new_length: u64,
-        mtime: u64,
-        truncate_block: Option<Block>,
-    ) -> Result<()> {
-        let id = self.resolve(path)?;
-        match self.inodes.get_mut(&id) {
-            Some(INode::File {
-                blocks,
-                mtime: mt,
-                under_construction,
-                ..
-            }) => {
-                *mt = mtime;
-                *under_construction = true;
-                if let Some(tb) = truncate_block {
-                    let mut kept = Vec::new();
-                    let mut sum = 0u64;
-                    for b in blocks.iter() {
-                        if sum + b.num_bytes <= new_length {
-                            sum += b.num_bytes;
-                            kept.push(b.clone());
-                        } else {
-                            break;
-                        }
-                    }
-                    if sum < new_length || kept.is_empty() {
-                        kept.push(tb);
-                    } else if let Some(last) = kept.last_mut() {
-                        *last = tb;
-                    }
-                    *blocks = kept;
-                } else {
-                    let mut kept = Vec::new();
-                    let mut sum = 0u64;
-                    for b in blocks.iter() {
-                        if sum + b.num_bytes <= new_length {
-                            sum += b.num_bytes;
-                            kept.push(b.clone());
-                        } else {
-                            let remain = new_length.saturating_sub(sum);
-                            if remain > 0 {
-                                let mut last = b.clone();
-                                last.num_bytes = remain;
-                                kept.push(last);
-                            }
-                            break;
-                        }
-                    }
-                    *blocks = kept;
-                }
-                Ok(())
-            }
-            Some(INode::Directory { .. } | INode::Symlink { .. }) => {
-                Err(NamespaceError::NotFile(path.to_string()))
-            }
-            None => Err(NamespaceError::NotFound(path.to_string())),
-        }
-    }
-
-    pub fn add_symlink(
-        &mut self,
-        path: &str,
-        target: &str,
-        permission: u16,
-        mtime: u64,
-        atime: u64,
-    ) -> Result<()> {
-        let (parent_path, name) = split_parent_name(path)?;
-        let parent_id = self.resolve_dir(&parent_path)?;
-        if self.lookup_child(parent_id, &name)?.is_some() {
-            return Err(NamespaceError::AlreadyExists(path.to_string()));
-        }
-        let id = self.alloc_id();
-        self.inodes.insert(
-            id,
-            INode::Symlink {
-                name: name.clone(),
-                target: target.to_string(),
-                mtime,
-                atime,
-                permission,
-            },
-        );
-        self.link_child(parent_id, name, id)?;
-        Ok(())
-    }
-
-    /// Rename2: if `overwrite` and dst exists, delete dst first.
-    pub fn rename2(&mut self, src: &str, dst: &str, mtime: u64, overwrite: bool) -> Result<()> {
-        if overwrite && self.resolve(dst).is_ok() {
-            self.delete(dst, mtime)?;
-        }
-        self.rename_old(src, dst, mtime)
-    }
-
-    /// Concat sources onto target file, then delete sources.
-    pub fn concat_delete(&mut self, trg: &str, srcs: &[String], mtime: u64) -> Result<()> {
-        let trg_id = self.resolve(trg)?;
-        let mut merged = match self.inodes.get(&trg_id) {
-            Some(INode::File { blocks, .. }) => blocks.clone(),
-            Some(INode::Directory { .. } | INode::Symlink { .. }) => {
-                return Err(NamespaceError::NotFile(trg.to_string()));
-            }
-            None => return Err(NamespaceError::NotFound(trg.to_string())),
-        };
-        for src in srcs {
-            let src_id = self.resolve(src)?;
-            match self.inodes.get(&src_id) {
-                Some(INode::File { blocks, .. }) => merged.extend(blocks.iter().cloned()),
-                Some(INode::Directory { .. } | INode::Symlink { .. }) => {
-                    return Err(NamespaceError::NotFile(src.to_string()));
-                }
-                None => return Err(NamespaceError::NotFound(src.to_string())),
-            }
-        }
-        if let Some(INode::File {
-            blocks,
-            mtime: mt,
-            ..
-        }) = self.inodes.get_mut(&trg_id)
-        {
-            *blocks = merged;
-            *mt = mtime;
-        }
-        for src in srcs {
-            self.delete(src, mtime)?;
-        }
-        Ok(())
     }
 
     pub fn rename_old(&mut self, src: &str, dst: &str, mtime: u64) -> Result<()> {
@@ -541,16 +223,6 @@ impl Namespace {
                 *mt = mtime;
             }
             INode::File {
-                name,
-                mtime: mt,
-                atime,
-                ..
-            } => {
-                *name = dst_name.clone();
-                *mt = mtime;
-                *atime = mtime;
-            }
-            INode::Symlink {
                 name,
                 mtime: mt,
                 atime,
@@ -618,9 +290,7 @@ impl Namespace {
         let id = self.resolve(path)?;
         match self.inodes.get(&id) {
             Some(INode::Directory { .. }) => Ok(id),
-            Some(INode::File { .. } | INode::Symlink { .. }) => {
-                Err(NamespaceError::NotDirectory(path.to_string()))
-            }
+            Some(INode::File { .. }) => Err(NamespaceError::NotDirectory(path.to_string())),
             None => Err(NamespaceError::NotFound(path.to_string())),
         }
     }
@@ -628,9 +298,10 @@ impl Namespace {
     fn lookup_child(&self, parent: INodeId, name: &str) -> Result<Option<INodeId>> {
         match self.inodes.get(&parent) {
             Some(INode::Directory { children, .. }) => Ok(children.get(name).copied()),
-            Some(INode::File { .. } | INode::Symlink { .. }) => Err(NamespaceError::NotDirectory(
-                format!("inode {}", parent.0),
-            )),
+            Some(INode::File { .. }) => Err(NamespaceError::NotDirectory(format!(
+                "inode {}",
+                parent.0
+            ))),
             None => Err(NamespaceError::NotFound(format!("inode {}", parent.0))),
         }
     }
@@ -641,9 +312,10 @@ impl Namespace {
                 children.insert(name, child);
                 Ok(())
             }
-            Some(INode::File { .. } | INode::Symlink { .. }) => Err(NamespaceError::NotDirectory(
-                format!("inode {}", parent.0),
-            )),
+            Some(INode::File { .. }) => Err(NamespaceError::NotDirectory(format!(
+                "inode {}",
+                parent.0
+            ))),
             None => Err(NamespaceError::NotFound(format!("inode {}", parent.0))),
         }
     }
@@ -654,9 +326,10 @@ impl Namespace {
                 children.remove(name);
                 Ok(())
             }
-            Some(INode::File { .. } | INode::Symlink { .. }) => Err(NamespaceError::NotDirectory(
-                format!("inode {}", parent.0),
-            )),
+            Some(INode::File { .. }) => Err(NamespaceError::NotDirectory(format!(
+                "inode {}",
+                parent.0
+            ))),
             None => Err(NamespaceError::NotFound(format!("inode {}", parent.0))),
         }
     }
@@ -691,9 +364,6 @@ impl Namespace {
             }
             INode::File { .. } => {
                 out.insert((prefix, NodeKind::File));
-            }
-            INode::Symlink { .. } => {
-                out.insert((prefix, NodeKind::Symlink));
             }
         }
     }

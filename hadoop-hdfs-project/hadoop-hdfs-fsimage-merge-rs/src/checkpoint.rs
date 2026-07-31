@@ -21,7 +21,6 @@ use tracing::info;
 
 use crate::edits;
 use crate::error::MergeError;
-use crate::extras::Extras;
 use crate::fsimage;
 use crate::storage;
 use crate::storage::EditSegment;
@@ -50,15 +49,7 @@ pub fn merge_workdir(storage_root: &Path) -> Result<u64, MergeError> {
         segs.len(),
         ns.txid
     );
-    let mut extras = Extras::default();
-    edits::replay_all(&mut ns, &mut extras, &segs)?;
-    if extras.deferred_ops > 0 || !extras.master_keys.is_empty() {
-        info!(
-            "extras after replay: deferred_ops={}, master_keys={}",
-            extras.deferred_ops,
-            extras.master_keys.len()
-        );
-    }
+    edits::replay_all(&mut ns, &segs)?;
 
     let final_txid = ns.txid;
     let image_path = current.join(format!("fsimage_{final_txid:019}"));
